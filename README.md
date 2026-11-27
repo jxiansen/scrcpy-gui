@@ -15,7 +15,7 @@ no webview, no Node.js build step and no mocked backend.
 ## Features
 
 - Native GPU UI with the official Rune/OpenCode theme, light/dark/system appearance,
-  a device-first flat shell, fixed action bar and settings drawer
+  a device-first flat shell, left launch panel, right session panel and settings drawer
 - USB and wireless device discovery, Android 11+ pairing, Wi-Fi reconnect
 - Screen mirroring, camera (webcam) and virtual-display desktop sessions
 - Bitrate / FPS / resolution / codec / renderer / hardware-decoding controls

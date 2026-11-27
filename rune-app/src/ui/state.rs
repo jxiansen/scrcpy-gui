@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
 
 use rune::prefs::Prefs;
 use rune::{Taskbar, TaskbarProgress, TextEdit, Waker};
@@ -58,6 +59,15 @@ pub enum SessionKind {
     Mirror,
     Camera,
     Desktop,
+}
+
+/// The launch settings a live session was actually started with. The global
+/// config can be edited while it runs; the session panel must keep showing the
+/// launched mode and picture instead of the next launch's settings.
+#[derive(Clone)]
+pub struct SessionSnapshot {
+    pub mode: SessionKind,
+    pub config: ScrcpyConfig,
 }
 
 impl SessionKind {
@@ -233,6 +243,11 @@ pub struct Ui {
     pub apps: Vec<AppEntry>,
     pub logs: Vec<(String, String)>,
     pub running: BTreeMap<String, bool>,
+    /// When each live session started, for the session panel's elapsed timer.
+    /// UI-only: cleared when the matching `running:false` arrives.
+    pub session_started: BTreeMap<String, Instant>,
+    /// The mode/config each live session was launched with; see [`SessionSnapshot`].
+    pub session_snapshots: BTreeMap<String, SessionSnapshot>,
     pub history: Vec<String>,
     pub tab: SessionKind,
     pub transport: Transport,
@@ -243,6 +258,8 @@ pub struct Ui {
     pub confirm_kill_adb: bool,
     /// The "disconnect this device?" confirmation dialog.
     pub disconnect_confirm: bool,
+    /// The "stop all running sessions?" confirmation dialog.
+    pub stop_all_confirm: bool,
     /// The Connect / pair dialog.
     pub connect_open: bool,
     /// The About dialog.
@@ -251,6 +268,8 @@ pub struct Ui {
     pub settings_open: bool,
     /// The settings card's advanced section.
     pub advanced_open: bool,
+    /// The open group inside the advanced section (`picture`, `recording`, …).
+    pub advanced_group: Option<String>,
     /// The bottom console, expanded.
     pub console_open: bool,
     pub ip: TextEdit,
@@ -266,6 +285,8 @@ pub struct Ui {
     pub window_height: TextEdit,
     pub start_app: TextEdit,
     pub open_select: Option<String>,
+    /// The session panel's device overflow menu.
+    pub device_menu_open: bool,
     pub alert: Option<String>,
     pub update: Option<UpdateInfo>,
     pub onboarding_open: bool,
@@ -375,16 +396,20 @@ impl Default for Ui {
             apps: Vec::new(),
             logs: Vec::new(),
             running: BTreeMap::new(),
+            session_started: BTreeMap::new(),
+            session_snapshots: BTreeMap::new(),
             history,
             tab,
             transport: Transport::Usb,
             adb_menu: false,
             confirm_kill_adb: false,
             disconnect_confirm: false,
+            stop_all_confirm: false,
             connect_open: false,
             about_open: false,
             settings_open: false,
             advanced_open: false,
+            advanced_group: None,
             console_open: false,
             ip: TextEdit::new(""),
             pair_ip: TextEdit::new(""),
@@ -397,6 +422,7 @@ impl Default for Ui {
             window_height: TextEdit::new(window_height),
             start_app: TextEdit::new(start_app),
             open_select: None,
+            device_menu_open: false,
             alert: None,
             update: None,
             onboarding_open: true,
@@ -457,18 +483,24 @@ impl Ui {
         self.remember_position = true;
         self.settings_open = false;
         self.advanced_open = false;
+        self.advanced_group = None;
         self.console_open = false;
         self.connect_open = false;
         self.about_open = false;
         self.confirm_kill_adb = false;
         self.disconnect_confirm = false;
+        self.stop_all_confirm = false;
         self.open_select = None;
+        self.device_menu_open = false;
         self.alert = None;
         self.update = None;
         self.toasts.clear();
         self.toast_seq = 0;
         self.download = Download::default();
         self.download_prev_path = None;
+        self.running.clear();
+        self.session_started.clear();
+        self.session_snapshots.clear();
         self.connect_token.store(0, Ordering::SeqCst);
         self.busy.store(false, Ordering::SeqCst);
         self.polling.store(false, Ordering::SeqCst);
@@ -715,6 +747,7 @@ impl Ui {
                     if self.config.device == device {
                         self.set_active_device(None);
                     }
+                    self.session_snapshots.remove(device);
                 }
             }
             "toast-expire" => {
@@ -787,8 +820,13 @@ impl Ui {
             }
             if running {
                 self.running.insert(device.to_string(), true);
+                self.session_started
+                    .entry(device.to_string())
+                    .or_insert_with(Instant::now);
             } else {
                 self.running.remove(device);
+                self.session_started.remove(device);
+                self.session_snapshots.remove(device);
             }
             // The OS recenter shortcut targets the selected device only while
             // its session is live.
@@ -1515,6 +1553,10 @@ impl Ui {
     /// the settings / console / advanced drawers. `false` means the key was not
     /// handled and may bubble.
     pub fn close_top_layer(&mut self) -> bool {
+        if self.device_menu_open {
+            self.device_menu_open = false;
+            return true;
+        }
         if self.open_select.take().is_some() {
             return true;
         }
@@ -1531,6 +1573,10 @@ impl Ui {
         }
         if self.update.is_some() {
             self.update = None;
+            return true;
+        }
+        if self.stop_all_confirm {
+            self.stop_all_confirm = false;
             return true;
         }
         if self.disconnect_confirm {
@@ -1555,6 +1601,9 @@ impl Ui {
         }
         if self.console_open {
             self.console_open = false;
+            return true;
+        }
+        if self.advanced_group.take().is_some() {
             return true;
         }
         if self.advanced_open {
@@ -1600,6 +1649,11 @@ impl Ui {
         self.running.get(serial).copied().unwrap_or(false) || commands::is_running(serial)
     }
 
+    /// How long the selected device has been streaming, for the session panel.
+    pub fn session_elapsed(&self, device: &str) -> Option<std::time::Duration> {
+        self.session_started.get(device).map(Instant::elapsed)
+    }
+
     pub fn start_session(&mut self) {
         if self.config.device.is_empty() {
             self.alert = Some(t(&self.locale, "alerts.noDeviceSelectedMessage").to_string());
@@ -1624,6 +1678,15 @@ impl Ui {
         self.config.session_mode = self.tab.as_str().into();
         self.save_config();
         let device = self.config.device.clone();
+        // The panel keeps showing what this session was launched with, even
+        // when the user edits the next launch's config or switches tabs.
+        self.session_snapshots.insert(
+            device.clone(),
+            SessionSnapshot {
+                mode: self.tab,
+                config: self.config.clone(),
+            },
+        );
         // Ctrl+Alt+Shift+C recentres the active device, so mark it before the
         // child spawns; a failed launch clears it again through `app-alert`.
         self.set_active_device(Some(device.clone()));
@@ -1656,6 +1719,8 @@ impl Ui {
         // stuck if the backend's stopped event is lost. A live session's
         // authoritative `false` follows from `stop_scrcpy`.
         self.running.remove(device);
+        self.session_started.remove(device);
+        self.session_snapshots.remove(device);
         if self.config.device == device {
             self.set_active_device(None);
         }
@@ -1665,6 +1730,15 @@ impl Ui {
                 sink.emit("scrcpy-log", format!("[ERROR] {e}"));
             }
         });
+    }
+
+    /// Stops every live session; the running table is snapshotted first because
+    /// `stop_session` removes each entry as it goes.
+    pub fn stop_all_sessions(&mut self) {
+        let devices: Vec<String> = self.running.keys().cloned().collect();
+        for device in devices {
+            self.stop_session(&device);
+        }
     }
 
     pub fn download_scrcpy(&mut self) {
@@ -2116,8 +2190,22 @@ mod tests {
         let mut ui = test_ui();
         ui.handle_status(&serde_json::json!({ "device": "abc", "running": true }));
         assert_eq!(ui.running.get("abc"), Some(&true));
+        assert!(ui.session_started.contains_key("abc"));
+        assert!(ui.session_elapsed("abc").is_some());
         ui.handle_status(&serde_json::json!({ "device": "abc", "running": false }));
         assert!(!ui.running.contains_key("abc"));
+        assert!(!ui.session_started.contains_key("abc"));
+        assert!(ui.session_elapsed("abc").is_none());
+    }
+
+    #[test]
+    fn stop_all_sessions_clears_every_running_entry() {
+        let mut ui = test_ui();
+        ui.running.insert("a".into(), true);
+        ui.running.insert("b".into(), true);
+        ui.stop_all_sessions();
+        assert!(ui.running.is_empty());
+        assert!(ui.session_started.is_empty());
     }
 
     #[test]
@@ -2157,6 +2245,18 @@ mod tests {
             "message": "boom",
         }));
         assert_eq!(ui.config.scrcpy_path.as_deref(), Some(r"C:\scrcpy"));
+    }
+
+    #[test]
+    fn close_top_layer_closes_the_advanced_group_before_the_section() {
+        let mut ui = test_ui();
+        ui.advanced_open = true;
+        ui.advanced_group = Some("recording".into());
+        assert!(ui.close_top_layer());
+        assert!(ui.advanced_group.is_none());
+        assert!(ui.advanced_open);
+        assert!(ui.close_top_layer());
+        assert!(!ui.advanced_open);
     }
 
     #[test]

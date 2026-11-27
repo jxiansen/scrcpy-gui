@@ -39,7 +39,7 @@ It runs, in order:
 4. `cargo test --all-targets --locked`
 5. `cargo build --all-targets --locked`
 6. `scripts/check_i18n.py` — the eight locale catalogs
-7. `scripts/visual_tree_check.py` — all seven structural fixture scenes
+7. `scripts/visual_tree_check.py` — all ten structural fixture scenes
 8. `scripts/visual_image_check.py --max-mae 8` — PNG goldens (unless
    `--no-golden`)
 
@@ -83,7 +83,7 @@ Unit tests live in the module they cover (`src/backend/commands.rs`,
 argument building and camera facing, ADB/mDNS parsing, window-position maths,
 download filename sanitising, generation and stop helpers, event-to-state
 mapping, the layer stack and i18n fallback. `scripts/check.py` runs the
-same tests plus the seven structural scenes (522+ assertions) and the PNG
+same tests plus the ten structural scenes (714+ assertions) and the PNG
 goldens, so a new check belongs there.
 
 ## Visual baselines
@@ -91,8 +91,9 @@ goldens, so a new check belongs there.
 See `tests/visual/README.md` for the three verification layers. Rules:
 
 - Structural assertions (`--tree`) are the hard gate. Run
-  `python scripts/visual_tree_check.py` for all seven scenes (including the
-  Arabic RTL `compare-ar` scene), or pass a single scene name while iterating.
+  `python scripts/visual_tree_check.py` for all ten scenes (including the
+  Arabic RTL `compare-ar` scene and the `compare-running` / `compare-blocked` /
+  `compare-multi` session states), or pass a single scene name while iterating.
   `python scripts/visual_tree_check.py --list`
   lists them.
 - Golden PNGs are updated **only** with `python scripts/visual_image_check.py

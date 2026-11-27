@@ -20,7 +20,7 @@ use rune::{AppSpec, Tx, Waker};
 
 use crate::backend::commands;
 use crate::ui::Ui;
-use crate::ui::state::{SavedWindow, SessionKind};
+use crate::ui::state::{Device, SavedWindow, SessionKind, SessionSnapshot};
 
 fn scene_dark(s: &mut Ui) {
     s.apply_fixture(false, SessionKind::Mirror);
@@ -57,6 +57,56 @@ fn scene_empty(s: &mut Ui) {
     s.config.device.clear();
 }
 
+fn scene_running(s: &mut Ui) {
+    s.apply_fixture(false, SessionKind::Mirror);
+    let device = s.config.device.clone();
+    s.running.insert(device.clone(), true);
+    s.session_started.insert(
+        device,
+        std::time::Instant::now() - std::time::Duration::from_secs(754),
+    );
+    s.logs
+        .push(("12:34:56".into(), "[SYSTEM] Session started".into()));
+}
+
+fn scene_blocked(s: &mut Ui) {
+    s.apply_fixture(false, SessionKind::Mirror);
+    s.scrcpy_ok = Some(false);
+    s.scrcpy_message = "scrcpy not found".into();
+}
+
+fn scene_multi(s: &mut Ui) {
+    s.apply_fixture(false, SessionKind::Mirror);
+    s.devices.push(Device {
+        serial: "10.0.0.8:5555".into(),
+        model: "Pixel 7".into(),
+        friendly: Some("Pixel 7".into()),
+    });
+    s.running.insert("706fc5a1".into(), true);
+    s.running.insert("10.0.0.8:5555".into(), true);
+    s.session_started.insert(
+        "706fc5a1".into(),
+        std::time::Instant::now() - std::time::Duration::from_secs(754),
+    );
+    s.session_started.insert(
+        "10.0.0.8:5555".into(),
+        std::time::Instant::now() - std::time::Duration::from_secs(120),
+    );
+    let mut camera = s.config.clone();
+    camera.session_mode = "camera".into();
+    camera.camera_ar = Some("16:9".into());
+    camera.fps = Some(30);
+    s.session_snapshots.insert(
+        "10.0.0.8:5555".into(),
+        SessionSnapshot {
+            mode: SessionKind::Camera,
+            config: camera,
+        },
+    );
+    s.logs
+        .push(("12:34:56".into(), "[SYSTEM] 2 sessions running".into()));
+}
+
 fn setup(ui: &mut Ui, waker: Waker) {
     // `Ui::default` starts on Mirror before the prefs are read; restore the
     // capture tab the user last saved. `set_tab` also writes `session_mode`.
@@ -75,8 +125,14 @@ fn session_tab(mode: &str) -> SessionKind {
     }
 }
 
-fn poll(ui: &mut Ui, _dt: f64, _tx: &mut Tx) -> bool {
-    ui.poll()
+fn poll(ui: &mut Ui, _dt: f64, tx: &mut Tx) -> bool {
+    let changed = ui.poll();
+    // The session panel shows an elapsed timer; wake once a second while a
+    // session is live instead of returning true on every frame.
+    if !ui.running.is_empty() {
+        tx.wake_after(std::time::Duration::from_secs(1));
+    }
+    changed
 }
 
 /// Escape dismisses the topmost layer (toast, dialog or drawer); other keys
@@ -125,6 +181,9 @@ fn main() {
             ("compare-en", scene_en),
             ("compare-ar", scene_ar),
             ("compare-empty", scene_empty),
+            ("compare-running", scene_running),
+            ("compare-blocked", scene_blocked),
+            ("compare-multi", scene_multi),
         ],
         ..AppSpec::new("ScrcpyGUI", (1200.0, 890.0), Ui::default, ui::view)
     };

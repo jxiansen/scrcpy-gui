@@ -74,6 +74,15 @@ svg_icon!(
     PIN,
     r#"<path d="M5 2h6M6.4 2v2.3c0 .6-.3 1.2-.8 1.6l-.9.7c-.5.4-.3 1.2.3 1.2h6c.6 0 .8-.8.3-1.2l-.9-.7c-.5-.4-.8-1-.8-1.6V2" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" fill="none"/><path d="M8 8.1v5.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>"#
 );
+svg_icon!(
+    PLUS,
+    r#"<path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/>"#
+);
+svg_icon!(PLAY, r#"<path d="M5 3.2v9.6L13 8z" fill="currentColor"/>"#);
+svg_icon!(
+    MORE,
+    r#"<circle cx="3" cy="8" r="1.2" fill="currentColor"/><circle cx="8" cy="8" r="1.2" fill="currentColor"/><circle cx="13" cy="8" r="1.2" fill="currentColor"/>"#
+);
 
 /// Full brand glyph — the same "phone → screen" arrow used by the tray, the
 /// executable resource and the README. 512-unit viewBox, scaled by the caller.

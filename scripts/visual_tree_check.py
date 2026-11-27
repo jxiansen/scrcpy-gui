@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Structural regression check for the rune-kit ScrcpyGUI shell.
 
-Renders deterministic scenes and asserts the flat shell geometry, the device
-head, the settings card, the action bar, the collapsed console and the drawer
-states from Rune's `--tree` JSON.
+Renders deterministic scenes and asserts the flat shell geometry, the launch
+panel, the session panel, the collapsed console and the drawer states from
+Rune's `--tree` JSON.
 
 Usage:
-  python scripts/visual_tree_check.py                 # all seven fixture scenes
+  python scripts/visual_tree_check.py                 # all fixture scenes
   python scripts/visual_tree_check.py compare-dark   # one scene (CI/legacy form)
   python scripts/visual_tree_check.py --list         # list available scenes
 """
@@ -31,56 +31,54 @@ SCENES = [
     "compare-en",
     "compare-empty",
     "compare-ar",
+    "compare-running",
+    "compare-blocked",
+    "compare-multi",
 ]
 
-# Regenerated from --tree after the main content became top-aligned and the
-# settings card grew to fill the remaining height. See docs/ui-ux-audit.md.
+# Regenerated from --tree after the session-panel redesign. See
+# docs/ui-ux-audit.md.
 BASE_RECTS = {
     "topbar": [0, 0, 1200, 48],
     "rail": [0, 48, 264, 842],
     "main": [265, 48, 935, 842],
-    "mode-row": [372.5, 72, 720, 28],
-    "device-head": [372.5, 116, 720, 51],
-    "settings-card": [372.5, 183, 720, 585],
-    "advanced-toggle": [380.5, 448, 700, 24],
-    "actionbar": [265, 784, 935, 61],
-    "start-stop": [972.5, 797, 120, 36],
-    "console": [265, 845, 935, 45],
+    "mode-row": [297, 146, 587, 34],
+    "settings-card": [297, 232, 587, 395],
+    "advanced-toggle": [317, 567, 547, 40],
+    "session-panel": [908, 76, 260, 298],
+    "session-cta": [924, 298, 228, 36],
+    "console": [265, 849, 935, 41],
     "open-settings": [1030, 11.5, 24, 24],
-    "segment0": [372.5, 72, 120, 28],
-    "segment1": [492.5, 72, 120, 28],
-    "segment2": [612.5, 72, 120, 28],
+    "mode-mirror": [299, 148, 193, 30],
+    "mode-camera": [494, 148, 193, 30],
+    "mode-desktop": [689, 148, 193, 30],
 }
 
 SCENE_START = {
-    "compare-camera": ("启用摄像头", "Start Camera"),
-    "compare-desktop": ("投射到桌面", "Start Desktop"),
-    "compare-empty": ("选择设备", "Select device"),
+    "compare-camera": ("启动摄像头", "Start camera"),
+    "compare-desktop": ("打开虚拟桌面", "Open virtual display"),
 }
-
-SCENE_ADVANCED_COUNT = {
-    "compare-camera": 19,
-    "compare-desktop": 22,
-}
-# Mirror no longer duplicates "codec" in the advanced section.
-DEFAULT_ADVANCED_COUNT = 17
 
 COMMON_TEXTS_ZH = (
     "ScrcpyGUI",
-    "设备中心",
     "设备",
-    "引擎配置",
+    "启动配置",
     "输入与音频",
-    "系统控制台",
+    "更多会话选项",
+    "日志",
+    "新建会话",
+    "本次会话",
 )
 
 COMMON_TEXTS_EN = (
     "ScrcpyGUI",
-    "Device Hub",
     "Devices",
-    "Engine Configuration",
+    "Launch settings",
     "Input & audio",
-    "System Console",
+    "More session options",
+    "Log",
+    "New session",
+    "This session",
 )
 
 CARD_SUB_ZH = {
@@ -115,7 +113,7 @@ RAW_KEY_PREFIXES = (
 )
 
 
-def render(scene: str, script: list[dict] | None = None) -> dict:
+def render(scene: str, script: list[dict] | None = None, size: str | None = None) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         tree = Path(tmp) / "tree.json"
         argv = [
@@ -130,6 +128,8 @@ def render(scene: str, script: list[dict] | None = None) -> dict:
             "--tree",
             str(tree),
         ]
+        if size:
+            argv += ["--size", size]
         if script:
             script_path = Path(tmp) / "script.json"
             script_path.write_text(json.dumps(script), encoding="utf-8")
@@ -153,6 +153,27 @@ def state_script(key: str) -> list[dict]:
         {"t": 0.02, "focus": True},
         {"t": 0.1, "type": "tap", "key": key},
         {"t": 0.7, "type": "mark", "name": "state"},
+    ]
+
+
+def advanced_script(group: str) -> list[dict]:
+    """Open the advanced list, then one group inside it."""
+    return [
+        {"t": 0.02, "focus": True},
+        {"t": 0.1, "type": "tap", "key": "advanced-toggle"},
+        {"t": 0.35, "type": "tap", "key": f"advanced-group-{group}"},
+        {"t": 0.9, "type": "mark", "name": "state"},
+    ]
+
+
+def recording_script() -> list[dict]:
+    """Open the recording group, then turn recording on."""
+    return [
+        {"t": 0.02, "focus": True},
+        {"t": 0.1, "type": "tap", "key": "advanced-toggle"},
+        {"t": 0.35, "type": "tap", "key": "advanced-group-recording"},
+        {"t": 0.55, "type": "tap", "key": "switch-录制画面"},
+        {"t": 1.0, "type": "mark", "name": "state"},
     ]
 
 
@@ -239,41 +260,62 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
 
     check("viewport", tree.get("viewport"), [1200.0, 890.0])
     check("tree warnings", tree.get("warnings"), [])
-    rects = dict(BASE_RECTS)
-    if scene == "compare-desktop":
-        # Desktop's fields are sliders rather than select buttons, so the
-        # advanced row sits one row-height higher than in other modes.
-        rects["advanced-toggle"] = [380.5, 452, 700, 24]
-    for key, rect in rects.items():
-        check_rect(key, rect)
 
-    common = list(COMMON_TEXTS_EN if english else COMMON_TEXTS_ZH)
-    card_sub = (CARD_SUB_EN if english else CARD_SUB_ZH).get(
-        scene, CARD_SUB_MIRROR_EN if english else CARD_SUB_MIRROR_ZH
-    )
-    common.append(card_sub)
-    for expected in common:
-        check(f"text[{expected}]", expected in texts, True)
+    def check_geom(key: str, x=None, y=None, w=None, h=None) -> None:
+        el = by_key.get(key)
+        if el is None:
+            failures.append(f"missing element: {key}")
+            return
+        rect = el.get("rect")
+        if rect is None or len(rect) != 4:
+            failures.append(f"{key}: no rect")
+            return
+        for label, actual, expected in (
+            ("x", rect[0], x),
+            ("y", rect[1], y),
+            ("w", rect[2], w),
+            ("h", rect[3], h),
+        ):
+            if expected is not None:
+                check(f"{key}.{label}", abs(float(actual) - float(expected)) <= TOL, True)
+
+    for key in ("topbar", "rail", "main", "console", "open-settings"):
+        check_rect(key, BASE_RECTS[key])
+
+    if scene != "compare-empty":
+        for key in ("mode-row", "mode-mirror", "mode-camera", "mode-desktop"):
+            check_rect(key, BASE_RECTS[key])
+
+        # The card and session panel are content-sized; only the mirror scenes keep
+        # exact heights. Every other mode still has to share the same columns.
+        check_geom("settings-card", x=297, y=232, w=587)
+        check_geom("advanced-toggle", x=317, w=547, h=40)
+        if scene in ("compare-dark", "compare-light", "compare-en"):
+            check_geom("settings-card", h=395)
+            check_geom("advanced-toggle", y=567)
+            check_geom("session-panel", x=908, y=76, w=260, h=298)
+            check_geom("session-cta", x=924, y=298, w=228, h=36)
+        else:
+            check_geom("session-panel", x=908, y=76, w=260)
+
+        common = list(COMMON_TEXTS_EN if english else COMMON_TEXTS_ZH)
+        card_sub = (CARD_SUB_EN if english else CARD_SUB_ZH).get(
+            scene, CARD_SUB_MIRROR_EN if english else CARD_SUB_MIRROR_ZH
+        )
+        common.append(card_sub)
+        for expected in common:
+            check(f"text[{expected}]", expected in texts, True)
+
+        advanced = by_key.get("advanced-toggle")
+        if advanced is None:
+            failures.append("missing advanced-toggle")
+        else:
+            expected = "More session options" if english else "更多会话选项"
+            check("advanced-toggle.label", advanced.get("label"), expected)
+            check("advanced-toggle.collapsed", advanced.get("expanded"), False)
 
     mode_note = MODE_NOTE_EN if english else MODE_NOTE_ZH
     check("session-settings hint is not stale", mode_note in texts, False)
-
-    start = by_key.get("start-stop")
-    if start is None:
-        failures.append("missing start-stop")
-    else:
-        check("start-stop.role", start.get("role"), "button")
-        zh_start, en_start = SCENE_START.get(scene, ("开始", "Start"))
-        check("start-stop.label", start.get("label"), en_start if english else zh_start)
-
-    advanced = by_key.get("advanced-toggle")
-    if advanced is None:
-        failures.append("missing advanced-toggle")
-    else:
-        count = SCENE_ADVANCED_COUNT.get(scene, DEFAULT_ADVANCED_COUNT)
-        expected = (f"Advanced settings · {count}" if english else f"高级设置 · {count}")
-        check("advanced-toggle.label", advanced.get("label"), expected)
-        check("advanced-toggle.collapsed", advanced.get("expanded"), False)
 
     if scene != "compare-empty":
         for expected in ("PJA110", "706fc5a1 · USB", "Recent Devices" if english else "最近设备"):
@@ -281,27 +323,92 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
 
     if scene == "compare-empty":
         for expected in (
-            "Connect your phone",
-            "No device selected",
-            "No devices detected",
-        ) if english else (
-            "连接你的手机",
-            "未选择设备",
-            "未检测到设备",
+            ("Connect a device", "No devices detected")
+            if english
+            else ("连接设备", "未检测到设备")
         ):
             check(f"empty text[{expected}]", expected in texts, True)
-        if start is None:
-            failures.append("missing start-stop for empty scene")
-        else:
-            check("start-stop disabled with no device", start.get("focusable"), False)
         check("empty connect CTA", "device-connect" in by_key, True)
         check("empty rail row", "no-devices" in by_key, True)
         check("empty scene has no history", "192.168.1.42:5555" in texts, False)
+        check("empty scene hides the session panel", "session-panel" in by_key, False)
     else:
-        check("device disconnect", "device-disconnect" in by_key, True)
+        check("session panel", "session-panel" in by_key, True)
+        check("device menu trigger", "device-menu-trigger" in by_key, True)
         check("history row", "192.168.1.42:5555" in texts, True)
 
-    check("console collapsed", by_key.get("console", {}).get("rect", [0, 0, 0, 0])[3], 45)
+    if scene in ("compare-running", "compare-multi"):
+        check("running section", "running-section" in by_key, True)
+        check("running row", "running-706fc5a1" in by_key, True)
+        check("stop-all action", "stop-all" in by_key, True)
+        check("running section text", "运行中" in texts, True)
+        session_count = 2 if scene == "compare-multi" else 1
+        stop_tree = render(scene, state_script("stop-all"))
+        stop_by_key = {
+            el.get("key"): el
+            for el in stop_tree.get("elements", [])
+            if el.get("key")
+        }
+        stop_texts = [
+            el.get("text")
+            for el in stop_tree.get("elements", [])
+            if isinstance(el.get("text"), str)
+        ]
+        check("stop-all confirmation", "stop-all-confirm" in stop_by_key, True)
+        check(
+            "stop-all count in body",
+            any(str(session_count) in text for text in stop_texts),
+            True,
+        )
+    if scene == "compare-multi":
+        check("second running row", "running-10.0.0.8:5555" in by_key, True)
+        check("second device name", "Pixel 7" in texts, True)
+        selected = render(
+            scene,
+            [
+                {"t": 0.02, "focus": True},
+                {"t": 0.1, "type": "tap", "key": "device-10.0.0.8:5555"},
+                {"t": 0.8, "type": "mark", "name": "state"},
+            ],
+        )
+        selected_texts = [
+            el.get("text")
+            for el in selected.get("elements", [])
+            if isinstance(el.get("text"), str)
+        ]
+        check(
+            "running session keeps its launched mode",
+            any("自动选择 · 16:9" in text for text in selected_texts),
+            True,
+        )
+
+    cta = by_key.get("session-cta")
+    if scene == "compare-empty":
+        check("empty scene has no session CTA", cta is None, True)
+    elif cta is None:
+        failures.append("missing session-cta")
+    else:
+        check("session-cta.role", cta.get("role"), "button")
+        if scene in ("compare-running", "compare-multi"):
+            expected = "Stop mirroring" if english else "停止镜像"
+        elif scene == "compare-blocked":
+            expected = "Install Core" if english else "安装核心"
+        else:
+            zh_start, en_start = SCENE_START.get(scene, ("开始镜像", "Start mirroring"))
+            expected = en_start if english else zh_start
+        check("session-cta.label", cta.get("label"), expected)
+
+    if scene in ("compare-running", "compare-multi"):
+        check("running timer", any("00:12:" in text for text in texts), True)
+        check("running hint", "重新居中" in " ".join(texts), True)
+    if scene == "compare-blocked":
+        check(
+            "blocked install message",
+            any("scrcpy" in text for text in texts),
+            True,
+        )
+
+    check("console collapsed", by_key.get("console", {}).get("rect", [0, 0, 0, 0])[3], 41)
     check("console body absent", "console-lines" in by_key, False)
     check(
         "advanced fields absent",
@@ -355,8 +462,43 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
             drawer_by_key.get("settings-drawer", {}).get("rect"),
             [820.0, 48.0, 380.0, 842.0],
         )
-        for expected in ("设置", "外观", "行为设置", "核心", "结束 ADB", "选择文件夹"):
+        for expected in (
+            "设置",
+            "外观",
+            "会话选项",
+            "打开启动配置",
+            "核心",
+            "结束 ADB",
+            "选择文件夹",
+        ):
             check(f"drawer text[{expected}]", expected in drawer_texts, True)
+        check("behavior wall removed", "行为设置" in drawer_texts, False)
+        check("recording moved out of the drawer", "录制画面" in drawer_texts, False)
+        check(
+            "drawer open-launch action",
+            "open-launch-settings" in drawer_by_key,
+            True,
+        )
+        launch_tree = render(
+            scene,
+            [
+                {"t": 0.02, "focus": True},
+                {"t": 0.1, "type": "tap", "key": "open-settings"},
+                {"t": 0.35, "type": "tap", "key": "open-launch-settings"},
+                {"t": 0.9, "type": "mark", "name": "state"},
+            ],
+        )
+        launch_by_key = {
+            el.get("key"): el
+            for el in launch_tree.get("elements", [])
+            if el.get("key")
+        }
+        check("drawer closes from session options", "settings-drawer" in launch_by_key, False)
+        check(
+            "session options open the advanced list",
+            launch_by_key.get("advanced-toggle", {}).get("expanded"),
+            True,
+        )
         check("shortcuts no longer in the drawer", "快捷键" in drawer_texts, False)
         check("drawer close button", "close-settings" in drawer_by_key, True)
 
@@ -404,25 +546,87 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
             for el in advanced_tree.get("elements", [])
             if el.get("key")
         }
-        advanced_texts = [
-            el.get("text")
-            for el in advanced_tree.get("elements", [])
-            if isinstance(el.get("text"), str)
-        ]
         check(
             "advanced-toggle.expanded",
             advanced_by_key.get("advanced-toggle", {}).get("expanded"),
             True,
         )
+        for group in (
+            "picture",
+            "encoding",
+            "window",
+            "recording",
+            "audio",
+            "device",
+            "app",
+            "debug",
+        ):
+            check(
+                f"advanced group[{group}]",
+                f"advanced-group-{group}" in advanced_by_key,
+                True,
+            )
         check(
-            "advanced fields built",
-            "display_orientation-trigger" in advanced_by_key,
+            "settings-card grows with advanced groups",
+            advanced_by_key.get("settings-card", {}).get("rect", [0, 0, 0, 0])[3] > 395,
             True,
         )
-        check("advanced vsync row", "垂直同步" in advanced_texts, True)
         check(
-            "settings-card grows",
-            advanced_by_key.get("settings-card", {}).get("rect", [0, 0, 0, 0])[3] > 301,
+            "advanced fields stay collapsed",
+            "display_orientation-trigger" in advanced_by_key,
+            False,
+        )
+
+        picture_tree = render(scene, advanced_script("picture"))
+        picture_by_key = {
+            el.get("key"): el
+            for el in picture_tree.get("elements", [])
+            if el.get("key")
+        }
+        check(
+            "picture group opens its fields",
+            "display_orientation-trigger" in picture_by_key,
+            True,
+        )
+
+        debug_tree = render(scene, advanced_script("debug"), size="1200x1100")
+        debug_texts = [
+            el.get("text")
+            for el in debug_tree.get("elements", [])
+            if isinstance(el.get("text"), str)
+        ]
+        check("debug group opens vsync", "垂直同步" in debug_texts, True)
+
+        recording_tree = render(scene, advanced_script("recording"))
+        recording_texts = [
+            el.get("text")
+            for el in recording_tree.get("elements", [])
+            if isinstance(el.get("text"), str)
+        ]
+        check("recording group owns the record switch", "录制画面" in recording_texts, True)
+
+        record_tree = render(scene, recording_script())
+        record_by_key = {
+            el.get("key"): el
+            for el in record_tree.get("elements", [])
+            if el.get("key")
+        }
+        check(
+            "recording options appear when enabled",
+            "record_format-trigger" in record_by_key,
+            True,
+        )
+        menu_tree = render(scene, state_script("device-menu-trigger"))
+        menu_texts = [
+            value
+            for el in menu_tree.get("elements", [])
+            for value in (el.get("text"), el.get("label"))
+            if isinstance(value, str)
+        ]
+        check("device menu opens", "断开设备" in menu_texts, True)
+        check(
+            "settings-card grows with advanced content",
+            advanced_by_key.get("settings-card", {}).get("rect", [0, 0, 0, 0])[3] > 425,
             True,
         )
 
@@ -466,7 +670,7 @@ def main() -> int:
     parser.add_argument(
         "scenes",
         nargs="*",
-        help=f"one or more scenes (default: all seven): {', '.join(SCENES)}",
+        help=f"one or more scenes (default: all): {', '.join(SCENES)}",
     )
     parser.add_argument("--list", action="store_true", help="list scenes and exit")
     args = parser.parse_args()

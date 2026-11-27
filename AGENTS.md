@@ -8,7 +8,7 @@ Node toolchain, and no mocked backend.
 ## Commands
 
 - `python scripts/check.py` — the single full gate: fmt, clippy, `--locked`
-  tests/build, repo consistency checks, i18n catalogs, all seven structural
+  tests/build, repo consistency checks, i18n catalogs, all ten structural
   fixture scenes and PNG goldens. CI runs this on Windows and
   `check.py --no-golden` on Linux. `--fast` skips visual layers,
   `--visual-only` skips Rust checks, `--scene NAME` limits the structural run.
@@ -22,11 +22,12 @@ Node toolchain, and no mocked backend.
   CI checks (also covered by `check.py`).
 - `cargo build --release -p scrcpy-gui` — release binary.
 - `python scripts/visual_tree_check.py [scene]` — structural visual gate;
-  defaults to all seven scenes (`compare-dark`, `compare-light`,
+  defaults to all ten scenes (`compare-dark`, `compare-light`,
   `compare-camera`, `compare-desktop`, `compare-en`, `compare-empty`,
-  `compare-ar`), `--list` lists them. Asserts the flat shell, device head,
-  settings card, action bar, console and the settings/advanced/console drawer
-  states from Rune's `--tree`.
+  `compare-ar`, `compare-running`, `compare-blocked`, `compare-multi`),
+  `--list` lists them.
+  Asserts the flat shell, left launch panel, right session panel, console and
+  the settings/advanced/console drawer states from Rune's `--tree`.
 - `python scripts/visual_image_check.py` — golden PNG regression (use `--bless`
   on Windows to update goldens); `python scripts/visual_diff.py A.png B.png` —
   generic PNG diff. See `tests/visual/README.md` for the old-vs-new procedure.
@@ -58,14 +59,20 @@ checks to `scripts/check.py`, never to a workflow alone.
   `EventSink` wakes Rune, and `Ui::poll` applies changes on the UI thread.
 - `rune-app/src/ui/kit.rs`: the flat shell (custom titlebar row, fixed `Sidebar`
   rail, scrollable main, right settings drawer), the official OpenCode theme and
-  the rune-kit fields/buttons. Every dropdown uses `select_control`: a light
+  the rune-kit fields/buttons. The main area is a 588 pt launch panel on the left
+  and a 260 pt session panel on the right, with the console as the only bottom
+  bar. The drawer holds app-level settings (appearance, language, core); every
+  per-session option lives in the launch panel's advanced groups. Every dropdown
+  uses `select_control`: a light
   anchored panel under its trigger with outside-click and Escape dismissal, no
-  scrim and no focus steal (not a modal `Dialog`). Custom pieces are the action
-  bar, console, file-drop target and scrcpy icons.
+  scrim and no focus steal (not a modal `Dialog`). Custom pieces are the session
+  panel, console, file-drop target and scrcpy icons.
 - `rune-app/src/ui/state.rs` holds the selected device, appearance
   (`color_mode`), `panel_on_top`, `connect_open`/`about_open`,
   `settings_open`/`advanced_open`/`console_open`, the open dropdown
-  (`open_select`), and the async bridge.
+  (`open_select`), the device menu (`device_menu_open`), the per-device session
+  start timestamps and launch snapshots (`session_started`, `session_snapshots`)
+  and the async bridge.
 - `rune-app/src/platform/`: global shortcut handlers and the Windows-only
   borderless-window drag hook (previously `grab.rs` + Tauri shortcuts plugin).
 - `rune-app/src/i18n.rs` + `catalogs/`: all eight locales exported verbatim from
@@ -120,7 +127,7 @@ download filename sanitising, session generation and stop helpers),
 `ui/state.rs` (event mapping, running table, layer closing), `ui/kit.rs`
 (camera-facing option mapping) and `i18n.rs` (missing-key fallback).
 `cargo test --all-targets --locked` runs them all; `scripts/check.py` then runs
-the visual gates: seven fixture scenes, 522+ structural assertions and the PNG
+the visual gates: ten fixture scenes, 714+ structural assertions and the PNG
 goldens. Add a unit test with every behavioural change; a visual change also
 needs its re-blessed golden in the same commit.
 

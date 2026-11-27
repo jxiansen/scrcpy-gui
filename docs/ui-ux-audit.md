@@ -1,5 +1,9 @@
 # UI / UX audit — 2026-11-25
 
+> Historical note: the 2026-11-27 session-panel redesign replaced the main
+> screen described here. Current visual gates: ten fixture scenes (adds
+> `compare-running`, `compare-blocked` and `compare-multi`) and 714+ structural assertions.
+
 Audit of the Rune native shell (branch `ui-kit-refactor`, Rune dev HEAD
 `ecbe830b`). Findings are ordered by severity; the last column is how each fix
 is verified. A shared fix contract lives outside the repo; the work was split

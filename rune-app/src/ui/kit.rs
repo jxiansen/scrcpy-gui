@@ -6,10 +6,11 @@
 
 use rune::{Cx, El, LiveRegion, ScrollSpec, TextEdit, col, el, row, text};
 use rune_kit::glyphs;
+use rune_kit::shell::RowStatus;
 use rune_kit::{
     Button, ButtonVariant, ControlSize, Dialog, Field, IconButton, IconButtonVariant, Keybind, Kit,
-    SegmentedControl, Sidebar, SidebarHeader, SidebarRow, SidebarSection, Slider, Spinner, Switch,
-    TextInput, Toast, ToastRegion, root,
+    Menu, MenuItem, Progress, SegmentedControl, Sidebar, SidebarHeader, SidebarRow, SidebarSection,
+    Slider, Spinner, Switch, TextInput, Toast, ToastRegion, root,
 };
 use rune_theme_opencode as theme;
 
@@ -339,7 +340,7 @@ fn select_panel(
     raw: &[String],
     current: &str,
     label: &str,
-    width: f32,
+    _width: f32,
 ) -> El {
     let current_label = raw
         .iter()
@@ -347,8 +348,9 @@ fn select_panel(
         .and_then(|index| labels.get(index))
         .cloned()
         .unwrap_or_else(|| current.to_string());
+    let open = s.open_select.as_deref() == Some(key);
 
-    if s.open_select.as_deref() == Some(key) {
+    if open {
         // Below the panel in stacking order, transparent so it never hides the
         // page; any click that misses an option lands here and closes the menu.
         layer.push(
@@ -360,8 +362,9 @@ fn select_panel(
         );
         let mut panel = col()
             .key(format!("{key}-options"))
-            .w(200.0)
+            .w(220.0)
             .fill(k.c.layer_02)
+            .border(1.0, k.c.border_muted)
             .radius(6.0)
             .padding(4.0)
             .gap(2.0)
@@ -392,9 +395,20 @@ fn select_panel(
         layer.push(panel);
     }
 
-    Button::new(current_label)
-        .variant(ButtonVariant::GhostMuted)
-        .control_size(ControlSize::Regular)
+    let trigger = row()
+        .key(format!("{key}-trigger"))
+        .w_full()
+        .h(34.0)
+        .px(10.0)
+        .gap(8.0)
+        .center_y()
+        .radius(k.radius.sm)
+        .fill(k.c.bg_button_neutral)
+        .border(1.0, k.c.border_base)
+        .focusable(true)
+        .role("combobox")
+        .label(label)
+        .expanded(open)
         .on_press(move |s: &mut Ui| {
             s.open_select = if s.open_select.as_deref() == Some(key) {
                 None
@@ -402,11 +416,16 @@ fn select_panel(
                 Some(key.into())
             };
         })
-        .build(k)
-        .w(width)
-        .key(format!("{key}-trigger"))
-        .role("combobox")
-        .label(label)
+        .child(
+            text(current_label)
+                .font(k.ty.ui)
+                .color(k.c.text_base)
+                .grow(1.0)
+                .truncate(),
+        )
+        .child(rune::icon(k.glyph.chevron_down, 14.0).color(k.c.icon_faint));
+    k.interactive(trigger)
+        .focus_ring(2.0, 1.0, k.c.border_focus)
 }
 
 fn select_control(
@@ -427,16 +446,32 @@ fn select_control(
     select_panel(s, k, layer, key, &labels, &raw, current, label, width)
 }
 
+/// A labelled form field. The label stays secondary (11 muted) and the value
+/// stays primary (13 base), unlike `rune_kit::Field`, whose 13 medium label
+/// wins over the control's muted value.
 fn field(label: &str, control: El, k: &Kit) -> El {
-    Field::new().label(label).control(control).build(k)
+    col()
+        .w_full()
+        .gap(6.0)
+        .child(
+            text(label.to_string())
+                .font(k.ty.small_medium)
+                .color(k.c.text_muted),
+        )
+        .child(control)
 }
 
 fn cell(content: El) -> El {
-    col().grow(1.0).min_w(300.0).child(content)
+    col().grow(1.0).min_w(240.0).child(content)
 }
 
 fn grid(fields: Vec<El>) -> El {
-    row().w_full().gap(16.0).flex_wrap().children(fields)
+    row()
+        .w_full()
+        .gap(20.0)
+        .flex_wrap()
+        .items_start()
+        .children(fields)
 }
 
 /// A settings row: 13/20 label with the 36x16 switch at the trailing edge.
@@ -459,7 +494,8 @@ fn switch_row(k: &Kit, label: &str, on: bool, f: impl Fn(&mut Ui) + 'static) -> 
                 .label(label)
                 .hide_label()
                 .on_toggle(f)
-                .build(k),
+                .build(k)
+                .key(format!("switch-{label}")),
         )
 }
 
@@ -474,13 +510,22 @@ fn labeled_slider(k: &Kit, label: &str, value: String, slider: El) -> El {
                 .center_y()
                 .child(text(label).font(k.ty.ui_medium).color(k.c.text_base))
                 .child(row().grow(1.0))
-                .child(text(value).font(k.ty.small).color(k.c.text_muted)),
+                .child(
+                    text(value)
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .dir(rune::Direction::Ltr),
+                ),
         )
         .child(slider)
 }
 
-const SELECT_W: f32 = 340.0;
-const SLIDER_W: f32 = 300.0;
+/// The new select trigger fills its field, so the value is no longer used;
+/// kept for the call sites while the old fixed-width layout is phased out.
+const SELECT_W: f32 = 0.0;
+/// A slider has to fit a half-width field in the 588 pt config column
+/// (264 pt minus the label), so 240 replaces the old 300.
+const SLIDER_W: f32 = 240.0;
 
 fn folder_button(
     _s: &Ui,
@@ -551,51 +596,10 @@ fn background_color(s: &Ui, k: &Kit, tr: &dyn Fn(&str) -> &'static str) -> El {
         )
 }
 
-fn flat_card(k: &Kit, title: &str, icon: &'static rune::Icon, sub: &str, body: El) -> El {
-    let head = row()
-        .key("title")
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .child(rune::icon(icon, 14.0).color(k.c.icon_base))
-        .child(
-            text(title.to_string())
-                .font(k.ty.body_medium)
-                .color(k.c.text_base),
-        );
-    let inner = col()
-        .grow(1.0)
-        .shrink()
-        .pt(10.0)
-        .pb(10.0)
-        .pl(8.0)
-        .pr(12.0)
-        .child(head)
-        .child(
-            text(sub.to_string())
-                .font(k.ty.body)
-                .color(k.c.text_muted)
-                .wrap(),
-        )
-        .child(col().w_full().mt(10.0).gap(12.0).grow(1.0).child(body));
-    row()
-        .key("settings-card")
-        // Switching tabs mounts different Select/Slider nodes. Without this,
-        // their default presence fade overlaps the old ones on the same rect
-        // for ~0.25 s and the text looks blurry. Tab indicator lives outside
-        // this card, so it still animates.
-        .instant_changes()
-        .w_full()
-        .grow(1.0)
-        .items_stretch()
-        .mt(16.0)
-        .child(inner)
-}
-
 fn section_heading(k: &Kit, title: &str) -> El {
     text(title.to_string())
-        .font(k.ty.small_medium)
-        .color(k.c.text_faint)
+        .font(k.ty.small_medium.tracking(0.4))
+        .color(k.c.text_muted)
 }
 
 fn select_field(
@@ -1052,7 +1056,7 @@ fn camera_size_select(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
     )
 }
 
-fn advanced_selects(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
+fn advanced_display_fields(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
     let mut fields = Vec::new();
     if matches!(s.tab, SessionKind::Desktop) {
         fields.push(cell(select_field(
@@ -1144,39 +1148,44 @@ fn advanced_selects(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
             k,
         )));
     }
-    fields.push(cell(select_field(
-        s,
-        k,
-        layer,
-        "renderer",
-        &renderer_options(),
-        s.config.render_driver.as_deref().unwrap_or("Auto"),
-        "controlPanel.graphicsRenderer",
-    )));
-    fields.push(cell(select_field(
-        s,
-        k,
-        layer,
-        "hwdec",
-        &hwdec_options(),
-        s.config.hwdec.as_deref().unwrap_or("auto"),
-        "controlPanel.hardwareDecoding",
-    )));
-    fields.push(cell(field(
-        tr(s, "controlPanel.videoEncoder"),
-        video_encoder_select(s, k, layer),
-        k,
-    )));
-    fields.push(cell(select_field(
-        s,
-        k,
-        layer,
-        "gamepad",
-        GAMEPAD_OPTIONS,
-        s.config.gamepad.as_deref().unwrap_or("disabled"),
-        "controlPanel.gamepad",
-    )));
     fields
+}
+
+fn advanced_encoding_fields(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
+    vec![
+        cell(select_field(
+            s,
+            k,
+            layer,
+            "renderer",
+            &renderer_options(),
+            s.config.render_driver.as_deref().unwrap_or("Auto"),
+            "controlPanel.graphicsRenderer",
+        )),
+        cell(select_field(
+            s,
+            k,
+            layer,
+            "hwdec",
+            &hwdec_options(),
+            s.config.hwdec.as_deref().unwrap_or("auto"),
+            "controlPanel.hardwareDecoding",
+        )),
+        cell(field(
+            tr(s, "controlPanel.videoEncoder"),
+            video_encoder_select(s, k, layer),
+            k,
+        )),
+        cell(select_field(
+            s,
+            k,
+            layer,
+            "gamepad",
+            GAMEPAD_OPTIONS,
+            s.config.gamepad.as_deref().unwrap_or("disabled"),
+            "controlPanel.gamepad",
+        )),
+    ]
 }
 
 fn advanced_switches(s: &Ui, k: &Kit) -> El {
@@ -1230,7 +1239,7 @@ fn advanced_switches(s: &Ui, k: &Kit) -> El {
             },
         )));
     }
-    row().w_full().gap(16.0).flex_wrap().children(cells)
+    col().w_full().gap(0.0).children(cells)
 }
 
 /// Free-form advanced input committed on Enter. The field edits a `TextEdit`
@@ -1343,19 +1352,115 @@ fn commit_start_app(s: &mut Ui, text: &str) {
     s.save_config();
 }
 
-fn advanced_content(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
+fn advanced_toggle(s: &Ui, k: &Kit) -> El {
+    let toggle = row()
+        .key("advanced-toggle")
+        .w_full()
+        .h(40.0)
+        .gap(8.0)
+        .center_y()
+        .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_muted)
+        .focusable(true)
+        .role("button")
+        .label(tr(s, "advanced.title"))
+        .expanded(s.advanced_open)
+        .on_press(|s: &mut Ui| {
+            s.advanced_open = !s.advanced_open;
+            s.advanced_group = None;
+            if s.advanced_open {
+                s.refresh_displays();
+                s.refresh_encoders();
+                s.refresh_cameras();
+                s.refresh_camera_sizes();
+                s.refresh_apps();
+            }
+        })
+        .child(rune::icon(&icons::SLIDERS, 14.0).color(k.c.icon_muted))
+        .child(
+            text(tr(s, "advanced.title"))
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base),
+        )
+        .child(
+            text(tr(s, "advanced.hint"))
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .grow(1.0)
+                .truncate(),
+        )
+        .child(
+            rune::icon(
+                if s.advanced_open {
+                    k.glyph.chevron_up
+                } else {
+                    k.glyph.chevron_down
+                },
+                14.0,
+            )
+            .color(k.c.icon_muted),
+        );
+    k.interactive(toggle).focus_ring(2.0, 1.0, k.c.border_focus)
+}
+
+fn advanced_group_section(k: &Kit, key: &'static str, title: &str, content: El, open: bool) -> El {
+    let header = row()
+        .key(format!("advanced-group-{key}"))
+        .w_full()
+        .h(34.0)
+        .gap(8.0)
+        .center_y()
+        .radius(k.radius.sm)
+        .focusable(true)
+        .role("button")
+        .label(title)
+        .expanded(open)
+        .on_press(move |s: &mut Ui| {
+            s.advanced_group = if s.advanced_group.as_deref() == Some(key) {
+                None
+            } else {
+                Some(key.into())
+            };
+        })
+        .child(
+            text(title.to_string())
+                .font(k.ty.small_medium)
+                .color(k.c.text_muted),
+        )
+        .child(row().grow(1.0))
+        .child(
+            rune::icon(
+                if open {
+                    k.glyph.chevron_up
+                } else {
+                    k.glyph.chevron_down
+                },
+                14.0,
+            )
+            .color(k.c.icon_muted),
+        );
+    let header = k.interactive(header).focus_ring(2.0, 1.0, k.c.border_focus);
+    let mut section = col().w_full().child(header);
+    if open {
+        section = section.child(col().w_full().mt(4.0).child(content));
+    }
+    section
+}
+
+fn advanced_encoding_content(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
     let mut content = col()
         .w_full()
-        .gap(12.0)
-        .child(grid(advanced_selects(s, k, layer)));
-    if matches!(s.tab, SessionKind::Desktop) {
-        content = content
-            .child(bitrate_field(s, k))
-            .child(background_color(s, k, &|key| tr(s, key)));
-    } else if matches!(s.tab, SessionKind::Camera) {
+        .gap(16.0)
+        .child(grid(advanced_encoding_fields(s, k, layer)));
+    if matches!(s.tab, SessionKind::Desktop | SessionKind::Camera) {
         content = content.child(bitrate_field(s, k));
     }
-    content = content
+    content
+}
+
+fn advanced_window_content(s: &Ui, k: &Kit) -> El {
+    let mut content = col()
+        .w_full()
+        .gap(16.0)
         .child(advanced_text_field(
             k,
             tr(s, "controlPanel.crop"),
@@ -1374,42 +1479,370 @@ fn advanced_content(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
             |s| &mut s.window_title,
             commit_window_title,
         ))
-        .child(row().w_full().gap(12.0).children(vec![
-            cell(advanced_text_field(
+        .child(
+            row()
+                .w_full()
+                .gap(20.0)
+                .flex_wrap()
+                .items_start()
+                .children(vec![
+                    cell(advanced_text_field(
+                        k,
+                        tr(s, "controlPanel.windowWidth"),
+                        tr(s, "controlPanel.windowSizePlaceholder"),
+                        &s.window_width,
+                        |s| &s.window_width,
+                        |s| &mut s.window_width,
+                        commit_window_width,
+                    )),
+                    cell(advanced_text_field(
+                        k,
+                        tr(s, "controlPanel.windowHeight"),
+                        tr(s, "controlPanel.windowSizePlaceholder"),
+                        &s.window_height,
+                        |s| &s.window_height,
+                        |s| &mut s.window_height,
+                        commit_window_height,
+                    )),
+                ]),
+        );
+    if matches!(s.tab, SessionKind::Desktop) {
+        content = content.child(background_color(s, k, &|key| tr(s, key)));
+    }
+    content.child(
+        col()
+            .w_full()
+            .gap(0.0)
+            .child(switch_row(
                 k,
-                tr(s, "controlPanel.windowWidth"),
-                tr(s, "controlPanel.windowSizePlaceholder"),
-                &s.window_width,
-                |s| &s.window_width,
-                |s| &mut s.window_width,
-                commit_window_width,
-            )),
-            cell(advanced_text_field(
+                tr(s, "sessionBehavior.alwaysOnTop"),
+                s.config.always_on_top.unwrap_or(false),
+                |s| {
+                    flip(&mut s.config.always_on_top, false);
+                    s.save_config();
+                },
+            ))
+            .child(switch_row(
                 k,
-                tr(s, "controlPanel.windowHeight"),
-                tr(s, "controlPanel.windowSizePlaceholder"),
-                &s.window_height,
-                |s| &s.window_height,
-                |s| &mut s.window_height,
-                commit_window_height,
+                tr(s, "sessionBehavior.fullScreen"),
+                s.config.fullscreen.unwrap_or(false),
+                |s| {
+                    flip(&mut s.config.fullscreen, false);
+                    s.save_config();
+                },
+            ))
+            .child(switch_row(
+                k,
+                tr(s, "sessionBehavior.borderless"),
+                s.config.borderless.unwrap_or(false),
+                |s| {
+                    flip(&mut s.config.borderless, false);
+                    s.save_config();
+                },
+            ))
+            .child(switch_row(
+                k,
+                tr(s, "sessionBehavior.rememberWindowPosition"),
+                s.remember_position,
+                |s| s.toggle_remember_position(),
             )),
-        ]));
-    content.child(advanced_switches(s, k))
+    )
 }
 
-fn advanced_count(s: &Ui) -> usize {
-    // The badge mirrors the advanced body per tab: `advanced_selects` builds the
-    // selector row, `advanced_content` adds bitrate/background/text rows and
-    // `advanced_switches` the toggles.
-    // Mirror: display, 4 orientation/angle, render-fit, renderer, hwdec,
-    // video-encoder, gamepad (10) + crop/title/width/height (4) + 3 switches.
-    // Camera drops display and adds camera-size; desktop adds fps, bitrate,
-    // background, flex and IME policy.
-    match s.tab {
-        SessionKind::Mirror => 17,
-        SessionKind::Camera => 19,
-        SessionKind::Desktop => 22,
+fn advanced_recording_content(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
+    let mut content = col().w_full().gap(8.0).child(switch_row(
+        k,
+        tr(s, "sessionBehavior.recordFeed"),
+        s.config.record.unwrap_or(false),
+        |s| {
+            flip(&mut s.config.record, false);
+            s.save_config();
+        },
+    ));
+    if s.config.record.unwrap_or(false) {
+        content = content
+            .child(
+                row()
+                    .w_full()
+                    .gap(8.0)
+                    .center_y()
+                    .child(
+                        text(
+                            s.config
+                                .record_path
+                                .as_deref()
+                                .unwrap_or_else(|| tr(s, "sessionBehavior.defaultVideosFolder")),
+                        )
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .truncate()
+                        .grow(1.0),
+                    )
+                    .child(folder_button(
+                        s,
+                        k,
+                        tr(s, "sessionBehavior.change"),
+                        |s, path| {
+                            s.set_record_path(path.to_string_lossy().to_string());
+                        },
+                    )),
+            )
+            .child(field(
+                tr(s, "sessionBehavior.recordFormat"),
+                select_control(
+                    s,
+                    k,
+                    layer,
+                    "record_format",
+                    RECORD_FORMAT_OPTIONS,
+                    s.config.record_format.as_deref().unwrap_or("mkv"),
+                    tr(s, "sessionBehavior.recordFormat"),
+                    170.0,
+                ),
+                k,
+            ))
+            .child(record_time_limit_field(s, k))
+            .child(switch_row(
+                k,
+                tr(s, "sessionBehavior.recordNoPlayback"),
+                s.config.record_no_playback.unwrap_or(false),
+                |s| {
+                    flip(&mut s.config.record_no_playback, false);
+                    s.save_config();
+                },
+            ))
+            .child(switch_row(
+                k,
+                tr(s, "sessionBehavior.noWindow"),
+                s.config.no_window.unwrap_or(false),
+                |s| {
+                    flip(&mut s.config.no_window, false);
+                    s.save_config();
+                },
+            ))
+            .child(switch_row(
+                k,
+                tr(s, "sessionBehavior.noVideoPlayback"),
+                s.config.no_video_playback.unwrap_or(false),
+                |s| {
+                    flip(&mut s.config.no_video_playback, false);
+                    s.save_config();
+                },
+            ))
+            .child(switch_row(
+                k,
+                tr(s, "sessionBehavior.noAudioPlayback"),
+                s.config.no_audio_playback.unwrap_or(false),
+                |s| {
+                    flip(&mut s.config.no_audio_playback, false);
+                    s.save_config();
+                },
+            ));
     }
+    content
+}
+
+fn advanced_audio_content(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
+    col()
+        .w_full()
+        .gap(8.0)
+        .child(switch_row(
+            k,
+            tr(s, "sessionBehavior.forwardAudio"),
+            s.config.audio_enabled.unwrap_or(true),
+            |s| {
+                flip(&mut s.config.audio_enabled, true);
+                s.save_config();
+            },
+        ))
+        .child(
+            row()
+                .w_full()
+                .gap(20.0)
+                .flex_wrap()
+                .items_start()
+                .children(vec![
+                    cell(field(
+                        tr(s, "sessionBehavior.audioCodec"),
+                        select_control(
+                            s,
+                            k,
+                            layer,
+                            "audio",
+                            AUDIO_CODEC,
+                            s.config.audio_codec.as_deref().unwrap_or("auto"),
+                            tr(s, "sessionBehavior.audioCodec"),
+                            170.0,
+                        ),
+                        k,
+                    )),
+                    cell(field(
+                        tr(s, "sessionBehavior.audioBitRate"),
+                        select_control(
+                            s,
+                            k,
+                            layer,
+                            "audio_bit_rate",
+                            AUDIO_BIT_RATE_OPTIONS,
+                            s.config.audio_bit_rate.as_deref().unwrap_or("default"),
+                            tr(s, "sessionBehavior.audioBitRate"),
+                            170.0,
+                        ),
+                        k,
+                    )),
+                ]),
+        )
+        .child(field(
+            tr(s, "sessionBehavior.audioSource"),
+            select_control(
+                s,
+                k,
+                layer,
+                "audio_source",
+                AUDIO_SOURCE_OPTIONS,
+                s.config.audio_source.as_deref().unwrap_or("output"),
+                tr(s, "sessionBehavior.audioSource"),
+                220.0,
+            ),
+            k,
+        ))
+        .child(audio_buffer_field(s, k))
+}
+
+fn advanced_device_content(s: &Ui, k: &Kit) -> El {
+    col()
+        .w_full()
+        .gap(0.0)
+        .child(switch_row(
+            k,
+            tr(s, "sessionBehavior.stayAwake"),
+            s.config.stay_awake.unwrap_or(false),
+            |s| {
+                flip(&mut s.config.stay_awake, false);
+                s.save_config();
+            },
+        ))
+        .child(switch_row(
+            k,
+            tr(s, "sessionBehavior.keepActive"),
+            s.config.keep_active.unwrap_or(false),
+            |s| {
+                flip(&mut s.config.keep_active, false);
+                s.save_config();
+            },
+        ))
+        .child(switch_row(
+            k,
+            tr(s, "sessionBehavior.screenOff"),
+            s.config.turn_off.unwrap_or(false),
+            |s| {
+                flip(&mut s.config.turn_off, false);
+                s.save_config();
+            },
+        ))
+        .child(switch_row(
+            k,
+            tr(s, "sessionBehavior.disableScreensaver"),
+            s.config.disable_screensaver.unwrap_or(false),
+            |s| {
+                flip(&mut s.config.disable_screensaver, false);
+                s.save_config();
+            },
+        ))
+        .child(switch_row(
+            k,
+            tr(s, "sessionBehavior.powerOffOnClose"),
+            s.config.power_off_on_close.unwrap_or(false),
+            |s| {
+                flip(&mut s.config.power_off_on_close, false);
+                s.save_config();
+            },
+        ))
+        .child(screen_off_timeout_field(s, k))
+}
+
+fn advanced_app_content(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
+    col()
+        .w_full()
+        .gap(16.0)
+        .child(advanced_text_field(
+            k,
+            tr(s, "sessionBehavior.startApp"),
+            tr(s, "controlPanel.startAppPlaceholder"),
+            &s.start_app,
+            |s| &s.start_app,
+            |s| &mut s.start_app,
+            commit_start_app,
+        ))
+        .child(field(
+            tr(s, "sessionBehavior.startAppPick"),
+            start_app_picker(s, k, layer),
+            k,
+        ))
+}
+
+fn advanced_debug_content(s: &Ui, k: &Kit) -> El {
+    col()
+        .w_full()
+        .gap(0.0)
+        .child(switch_row(
+            k,
+            tr(s, "sessionBehavior.showTouches"),
+            s.config.show_touches.unwrap_or(false),
+            |s| {
+                flip(&mut s.config.show_touches, false);
+                s.save_config();
+            },
+        ))
+        .child(switch_row(
+            k,
+            tr(s, "sessionBehavior.printFps"),
+            s.config.print_fps.unwrap_or(false),
+            |s| {
+                flip(&mut s.config.print_fps, false);
+                s.save_config();
+            },
+        ))
+        .child(advanced_switches(s, k))
+}
+
+fn advanced_content(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
+    let groups = [
+        ("picture", "session.advancedPicture"),
+        ("encoding", "session.advancedEncoding"),
+        ("window", "session.advancedWindow"),
+        ("recording", "session.advancedRecording"),
+        ("audio", "session.advancedAudio"),
+        ("device", "session.advancedDevice"),
+        ("app", "session.advancedApp"),
+        ("debug", "session.advancedDebug"),
+    ];
+    let mut list = col().w_full().gap(2.0);
+    for (key, title_key) in groups {
+        let open = s.advanced_group.as_deref() == Some(key);
+        let content = if open {
+            match key {
+                "picture" => grid(advanced_display_fields(s, k, layer)),
+                "encoding" => advanced_encoding_content(s, k, layer),
+                "window" => advanced_window_content(s, k),
+                "recording" => advanced_recording_content(s, k, layer),
+                "audio" => advanced_audio_content(s, k, layer),
+                "device" => advanced_device_content(s, k),
+                "app" => advanced_app_content(s, k, layer),
+                _ => advanced_debug_content(s, k),
+            }
+        } else {
+            col()
+        };
+        list = list.child(advanced_group_section(
+            k,
+            key,
+            tr(s, title_key),
+            content,
+            open,
+        ));
+    }
+    list
 }
 
 fn input_switches(s: &Ui, k: &Kit) -> El {
@@ -1454,24 +1887,6 @@ fn input_switches(s: &Ui, k: &Kit) -> El {
                     s.save_config();
                 },
             )));
-            cells.push(col().grow(1.0).min_w(0.0).child(switch_row(
-                k,
-                tr(s, "sessionBehavior.forwardAudio"),
-                s.config.audio_enabled.unwrap_or(true),
-                |s| {
-                    flip(&mut s.config.audio_enabled, true);
-                    s.save_config();
-                },
-            )));
-            cells.push(col().grow(1.0).min_w(0.0).child(switch_row(
-                k,
-                tr(s, "sessionBehavior.stayAwake"),
-                s.config.stay_awake.unwrap_or(false),
-                |s| {
-                    flip(&mut s.config.stay_awake, false);
-                    s.save_config();
-                },
-            )));
         }
         SessionKind::Desktop => {
             cells.push(col().grow(1.0).min_w(0.0).child(switch_row(
@@ -1492,127 +1907,171 @@ fn input_switches(s: &Ui, k: &Kit) -> El {
                     s.save_config();
                 },
             )));
-            cells.push(col().grow(1.0).min_w(0.0).child(switch_row(
-                k,
-                tr(s, "sessionBehavior.forwardAudio"),
-                s.config.audio_enabled.unwrap_or(true),
-                |s| {
-                    flip(&mut s.config.audio_enabled, true);
-                    s.save_config();
-                },
-            )));
         }
     }
-    row().w_full().gap(16.0).flex_wrap().children(cells)
+    col().w_full().gap(2.0).children(cells)
 }
 
 fn settings_card(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
-    let icon = match s.tab {
-        SessionKind::Mirror => &icons::SLIDERS,
-        SessionKind::Camera => &icons::CAMERA,
-        SessionKind::Desktop => &icons::MONITOR,
-    };
-    let sub = match s.tab {
-        SessionKind::Mirror => tr(s, "settings.cardSubMirror"),
-        SessionKind::Camera => tr(s, "settings.cardSubCamera"),
-        SessionKind::Desktop => tr(s, "settings.cardSubDesktop"),
-    };
-    // Keep the actual controls compact at the top of the card and pin the
-    // advanced entry to the bottom; the space between is intentional breathing
-    // room, not a stretched-out grid of fields.
-    let fields = col()
+    let running = s.running.get(&s.config.device).copied().unwrap_or(false);
+    let header = row()
         .w_full()
-        .gap(18.0)
-        .child(grid(essential_fields(s, k, layer)))
+        .center_y()
+        .justify_between()
+        .child(
+            text(tr(s, "controlPanel.engineConfiguration"))
+                .font(k.ty.body_medium)
+                .color(k.c.text_base),
+        )
+        .child(
+            text(if running {
+                tr(s, "session.nextLaunch")
+            } else {
+                tr(s, "session.configNote")
+            })
+            .font(k.ty.small)
+            .color(k.c.text_muted),
+        );
+    let groups = col()
+        .w_full()
+        .gap(24.0)
         .child(
             col()
                 .w_full()
                 .gap(10.0)
+                .child(section_heading(k, tr(s, "session.pictureGroup")))
+                .child(grid(essential_fields(s, k, layer))),
+        )
+        .child(
+            col()
+                .w_full()
+                .gap(4.0)
                 .child(section_heading(k, tr(s, "settings.inputGroup")))
                 .child(input_switches(s, k)),
-        )
-        .child(el().h(1.0).w_full().fill(k.c.border_muted));
-    let mut body = col().w_full().grow(1.0).justify_start().child(fields);
+        );
+    let mut body = col().w_full().child(groups).child(advanced_toggle(s, k));
     if s.advanced_open {
         body = body.child(advanced_content(s, k, layer));
     }
-    body = body.child(
-        Button::new(format!(
-            "{} · {}",
-            tr(s, "advanced.title"),
-            advanced_count(s)
-        ))
-        .variant(ButtonVariant::GhostMuted)
-        .control_size(ControlSize::Regular)
-        .icon(&icons::SLIDERS)
-        .expanded(s.advanced_open)
-        .on_press(|s: &mut Ui| {
-            s.advanced_open = !s.advanced_open;
-            // Device-specific inventories are refreshed when the section opens
-            // so the pickers are populated.
-            if s.advanced_open {
-                s.refresh_displays();
-                s.refresh_encoders();
-                s.refresh_cameras();
-                s.refresh_camera_sizes();
-                s.refresh_apps();
-            }
-        })
-        .build(k)
-        .justify_start()
-        .key("advanced-toggle"),
-    );
-    flat_card(
-        k,
-        tr(s, "controlPanel.engineConfiguration"),
-        icon,
-        sub,
-        body,
-    )
+    col()
+        .key("settings-card")
+        .instant_changes()
+        .w_full()
+        .mt(16.0)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted)
+        .radius(k.radius.lg)
+        .padding(20.0)
+        .child(header)
+        .child(col().w_full().mt(20.0).gap(20.0).child(body))
+}
+
+fn page_header(s: &Ui, k: &Kit) -> El {
+    let title = rune::TextStyle::new(20.0, 600.0).lh(28.0).tracking(-0.1);
+    col()
+        .w_full()
+        .gap(4.0)
+        .mb(18.0)
+        .child(
+            text(tr(s, "session.newTitle"))
+                .font(title)
+                .color(k.c.text_base),
+        )
+        .child(
+            text(tr(s, "session.newSubtitle"))
+                .font(k.ty.ui)
+                .color(k.c.text_muted),
+        )
 }
 
 fn mode_row(s: &Ui, k: &Kit) -> El {
-    let selected = s.tab as usize;
-    let segmented = SegmentedControl::new(
-        &[
-            tr(s, "controlPanel.screen"),
-            tr(s, "controlPanel.camera"),
-            tr(s, "controlPanel.desktop"),
-        ],
-        Some(selected),
-    )
-    .label(tr(s, "controlPanel.captureSource"))
-    .width(Some(360.0))
-    .on_pick(|s: &mut Ui, i, _| {
-        let tab = match i {
-            0 => SessionKind::Mirror,
-            1 => SessionKind::Camera,
-            _ => SessionKind::Desktop,
-        };
-        // An open dropdown is anchored to controls that are about to unmount.
-        s.open_select = None;
-        s.set_tab(tab);
-        s.advanced_open = false;
-    })
-    .build(k);
-    let mut bar = row()
+    let kinds = [
+        SessionKind::Mirror,
+        SessionKind::Camera,
+        SessionKind::Desktop,
+    ];
+    let mut tabs = row()
         .key("mode-row")
         .w_full()
-        .gap(16.0)
-        .center_y()
-        .mb(16.0)
-        .child(segmented)
-        .child(row().grow(1.0));
-    if s.running.get(&s.config.device).copied().unwrap_or(false) {
-        bar = bar.child(
-            text(tr(s, "device.modeNote"))
-                .font(k.ty.small)
-                .color(k.c.text_faint)
-                .truncate()
-                .help(tr(s, "device.modeNote")),
-        );
+        .h(34.0)
+        .padding(2.0)
+        .gap(2.0)
+        .fill(k.c.bg_deep)
+        .border(1.0, k.c.border_muted)
+        .radius(k.radius.md)
+        .role("radiogroup")
+        .label(tr(s, "controlPanel.captureSource"));
+    for kind in kinds {
+        let selected = s.tab == kind;
+        let (label, icon, key) = match kind {
+            SessionKind::Mirror => (tr(s, "controlPanel.screen"), &icons::PHONE, "mode-mirror"),
+            SessionKind::Camera => (tr(s, "controlPanel.camera"), &icons::CAMERA, "mode-camera"),
+            SessionKind::Desktop => (
+                tr(s, "controlPanel.desktop"),
+                &icons::MONITOR,
+                "mode-desktop",
+            ),
+        };
+        let tab = col()
+            .grow(1.0)
+            .h_full()
+            .justify_between()
+            .radius(k.radius.sm)
+            .fill(if selected {
+                k.c.layer_02
+            } else {
+                rune::Color::TRANSPARENT
+            })
+            .focusable(true)
+            .role("radio")
+            .label(label)
+            .checked(selected)
+            .on_press(move |s: &mut Ui| {
+                // An open dropdown is anchored to controls that are about to unmount.
+                s.open_select = None;
+                s.set_tab(kind);
+                s.advanced_open = false;
+                s.advanced_group = None;
+            })
+            .child(
+                row()
+                    .w_full()
+                    .grow(1.0)
+                    .center()
+                    .gap(6.0)
+                    .child(rune::icon(icon, 14.0).color(if selected {
+                        k.c.icon_base
+                    } else {
+                        k.c.icon_muted
+                    }))
+                    .child(
+                        text(label)
+                            .font(if selected { k.ty.ui_medium } else { k.ty.ui })
+                            .color(if selected {
+                                k.c.text_base
+                            } else {
+                                k.c.text_muted
+                            }),
+                    ),
+            )
+            .child(el().h(2.0).w_full().fill(if selected {
+                k.c.bg_accent
+            } else {
+                rune::Color::TRANSPARENT
+            }));
+        tabs = tabs.child(k.interactive(tab).key(key));
     }
-    bar
+    let desc = match s.tab {
+        SessionKind::Mirror => tr(s, "settings.cardSubMirror"),
+        SessionKind::Camera => tr(s, "settings.cardSubCamera"),
+        SessionKind::Desktop => tr(s, "settings.cardSubDesktop"),
+    };
+    col().w_full().mb(16.0).child(tabs).child(
+        row()
+            .w_full()
+            .mt(8.0)
+            .child(text(desc).font(k.ty.small).color(k.c.text_muted)),
+    )
 }
 
 fn has_device(s: &Ui) -> bool {
@@ -1621,264 +2080,632 @@ fn has_device(s: &Ui) -> bool {
             || s.running.contains_key(&s.config.device))
 }
 
-fn device_badge(k: &Kit, label: &str) -> El {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SessionState {
+    NoDevice,
+    NoCore,
+    Downloading,
+    Ready,
+    Running,
+}
+
+fn session_state(s: &Ui) -> SessionState {
+    if s.running.get(&s.config.device).copied().unwrap_or(false) {
+        return SessionState::Running;
+    }
+    if s.download.active {
+        return SessionState::Downloading;
+    }
+    if s.scrcpy_ok == Some(false) {
+        return SessionState::NoCore;
+    }
+    if !has_device(s) {
+        return SessionState::NoDevice;
+    }
+    SessionState::Ready
+}
+
+fn selected_device_label(s: &Ui) -> String {
+    s.devices
+        .iter()
+        .find(|d| d.serial == s.config.device)
+        .map(|d| d.label().to_string())
+        .unwrap_or_else(|| s.config.device.clone())
+}
+
+fn selected_device_transport(s: &Ui) -> &'static str {
+    if is_wireless_serial(&s.config.device) {
+        tr(s, "sidebar.wifi")
+    } else {
+        tr(s, "sidebar.usb")
+    }
+}
+
+fn session_mode_label(s: &Ui, mode: SessionKind) -> &'static str {
+    match mode {
+        SessionKind::Mirror => tr(s, "session.modeMirror"),
+        SessionKind::Camera => tr(s, "session.modeCamera"),
+        SessionKind::Desktop => tr(s, "session.modeDesktop"),
+    }
+}
+
+fn session_picture(s: &Ui, mode: SessionKind, config: &ScrcpyConfig) -> String {
+    match mode {
+        SessionKind::Mirror => format!(
+            "{} · {}",
+            display_option(&s.locale, "res", config.res.as_deref().unwrap_or("0")),
+            display_option(
+                &s.locale,
+                "fps",
+                &config
+                    .fps
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|| "Auto".into()),
+            ),
+        ),
+        SessionKind::Camera => format!(
+            "{} · {}",
+            display_option(&s.locale, "lens", &lens_current(config)),
+            display_option(
+                &s.locale,
+                "aspect",
+                config.camera_ar.as_deref().unwrap_or("0")
+            ),
+        ),
+        SessionKind::Desktop => format!(
+            "{}×{} · {} DPI",
+            config.vd_width.unwrap_or(1920),
+            config.vd_height.unwrap_or(1080),
+            config.vd_dpi.unwrap_or(420)
+        ),
+    }
+}
+
+fn session_encoding(config: &ScrcpyConfig) -> String {
+    format!(
+        "{} Mbps · {}",
+        config.bitrate.unwrap_or(8),
+        config.codec.clone().unwrap_or_else(|| "h264".into())
+    )
+}
+
+fn kv_row(k: &Kit, label: &str, value: String) -> El {
     row()
-        .h(20.0)
-        .px(7.0)
-        .gap(5.0)
+        .w_full()
+        .gap(8.0)
         .center_y()
-        .radius(4.0)
-        .fill(k.c.success.bg)
-        .border(0.5, k.c.success.border)
-        .child(el().size(5.0, 5.0).radius(2.5).fill(k.c.success.fg))
+        .pt(7.0)
+        .pb(7.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted)
         .child(
             text(label.to_string())
-                .font(k.ty.small_medium)
-                .color(k.c.success.fg),
+                .font(k.ty.small)
+                .color(k.c.text_muted),
+        )
+        .child(row().grow(1.0))
+        .child(
+            text(value)
+                .font(k.ty.small)
+                .color(k.c.text_base)
+                .dir(rune::Direction::Ltr)
+                .truncate(),
         )
 }
 
-fn device_head(s: &Ui, k: &Kit) -> El {
-    let connected = has_device(s);
-    let running = s.running.get(&s.config.device).copied().unwrap_or(false);
-    let avatar = el()
-        .size(36.0, 36.0)
-        .radius(8.0)
-        .fill(k.c.layer_02)
-        .center()
-        .child(rune::icon(&icons::PHONE, 18.0).color(k.c.icon_base));
-    let row = if !connected {
-        row()
-            .w_full()
-            .h(36.0)
-            .gap(12.0)
-            .center_y()
-            .child(avatar)
-            .child(
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .child(
-                        text(tr(s, "device.emptyTitle"))
-                            .font(k.ty.body_medium)
-                            .color(k.c.text_base),
-                    )
-                    .child(
-                        text(tr(s, "device.emptyBody"))
-                            .font(k.ty.small)
-                            .color(k.c.text_muted)
-                            .truncate(),
-                    ),
-            )
-            .child(
-                Button::new(tr(s, "sidebar.connect"))
-                    .variant(ButtonVariant::Submit)
-                    .control_size(ControlSize::Regular)
-                    .on_press(|s: &mut Ui| s.connect_open = true)
-                    .build(k)
-                    .key("device-connect"),
-            )
-    } else {
-        let name = s
-            .devices
-            .iter()
-            .find(|d| d.serial == s.config.device)
-            .map(|d| d.label().to_string())
-            .unwrap_or_else(|| s.config.device.clone());
-        let transport = if is_wireless_serial(&s.config.device) {
-            tr(s, "sidebar.wifi")
-        } else {
-            tr(s, "sidebar.usb")
-        };
-        row()
-            .w_full()
-            .h(36.0)
-            .gap(12.0)
-            .center_y()
-            .child(avatar)
-            .child(
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .child(text(name).font(k.ty.body_medium).color(k.c.text_base))
-                    .child(
-                        text(format!("{} · {transport}", s.config.device))
-                            .font(k.ty.small)
-                            .color(k.c.text_faint)
-                            .truncate(),
-                    ),
-            )
-            .child(
-                row()
-                    .gap(8.0)
-                    .center_y()
-                    .child(device_badge(
-                        k,
-                        if running {
-                            tr(s, "device.live")
-                        } else {
-                            tr(s, "sidebar.ready")
-                        },
-                    ))
-                    .child(
-                        Button::new(tr(s, "device.disconnect"))
-                            .variant(ButtonVariant::GhostMuted)
-                            .control_size(ControlSize::Regular)
-                            .on_press(|s: &mut Ui| s.request_disconnect())
-                            .build(k)
-                            .key("device-disconnect"),
-                    ),
-            )
-    };
-    col()
-        .key("device-head")
+fn check_row(k: &Kit, label: String, ok: bool) -> El {
+    row()
         .w_full()
-        .gap(14.0)
-        .child(row)
-        .child(el().h(1.0).w_full().fill(k.c.border_muted))
-}
-
-fn action_summary(s: &Ui, k: &Kit) -> El {
-    let empty = !has_device(s);
-    let running = s.running.get(&s.config.device).copied().unwrap_or(false);
-    let name = if empty {
-        tr(s, "ui.noDevice").to_string()
-    } else {
-        s.devices
-            .iter()
-            .find(|d| d.serial == s.config.device)
-            .map(|d| d.label().to_string())
-            .unwrap_or_else(|| s.config.device.clone())
-    };
-    let mut summary = row()
-        .grow(1.0)
-        .min_w(0.0)
+        .mt(8.0)
         .gap(6.0)
         .center_y()
-        .child(rune::icon(&icons::PHONE, 12.0).color(k.c.icon_muted))
-        .child(
-            text(name)
-                .font(k.ty.ui_medium)
-                .color(k.c.text_base)
-                .truncate(),
-        );
-    if !empty {
-        let transport = if is_wireless_serial(&s.config.device) {
-            tr(s, "sidebar.wifi")
+        .child(el().size(5.0, 5.0).radius(2.5).fill(if ok {
+            k.c.success.fg
         } else {
-            tr(s, "sidebar.usb")
-        };
-        summary = summary.child(text(transport).font(k.ty.small).color(k.c.text_faint));
-        let chips: Vec<String> = match s.tab {
-            SessionKind::Mirror => vec![
-                display_option(&s.locale, "res", s.config.res.as_deref().unwrap_or("0")),
-                display_option(
-                    &s.locale,
-                    "fps",
-                    &s.config
-                        .fps
-                        .map(|v| v.to_string())
-                        .unwrap_or_else(|| "Auto".into()),
-                ),
-                s.config.codec.clone().unwrap_or_else(|| "h264".into()),
-            ],
-            SessionKind::Camera => vec![
-                display_option(&s.locale, "lens", &lens_current(&s.config)),
-                display_option(
-                    &s.locale,
-                    "aspect",
-                    s.config.camera_ar.as_deref().unwrap_or("0"),
-                ),
-                s.config.codec.clone().unwrap_or_else(|| "h264".into()),
-            ],
-            SessionKind::Desktop => vec![
-                format!(
-                    "{}×{}",
-                    s.config.vd_width.unwrap_or(1920),
-                    s.config.vd_height.unwrap_or(1080)
-                ),
-                format!("{} DPI", s.config.vd_dpi.unwrap_or(420)),
-                s.config.codec.clone().unwrap_or_else(|| "h264".into()),
-            ],
-        };
-        for chip in chips {
-            summary = summary
-                .child(text("·").font(k.ty.small).color(k.c.text_faint))
-                .child(text(chip).font(k.ty.small).color(k.c.text_muted));
-        }
-    }
-    if running {
-        summary = summary.child(
-            row()
-                .gap(5.0)
-                .center_y()
-                .child(el().size(5.0, 5.0).radius(2.5).fill(k.c.success.fg))
-                .child(
-                    text(tr(s, "device.live"))
-                        .font(k.ty.small_medium)
-                        .color(k.c.success.fg),
-                ),
-        );
-    }
-    summary
+            k.c.warning.fg
+        }))
+        .child(
+            text(label)
+                .font(k.ty.small)
+                .color(if ok { k.c.text_muted } else { k.c.warning.fg })
+                .truncate(),
+        )
 }
 
-fn actionbar(s: &Ui, k: &Kit) -> El {
-    let connected = has_device(s);
-    let running = s.running.get(&s.config.device).copied().unwrap_or(false);
-    let empty = !connected;
-    let label = if empty {
-        tr(s, "device.select")
-    } else if running {
-        tr(s, "controlPanel.stopSession")
-    } else {
-        match s.tab {
-            SessionKind::Mirror => tr(s, "controlPanel.startMission"),
-            SessionKind::Camera => tr(s, "controlPanel.engageCamera"),
-            SessionKind::Desktop => tr(s, "controlPanel.ejectToDesktop"),
-        }
-    };
-    let device = s.config.device.clone();
-    let button = Button::new(label)
-        .variant(if running {
-            ButtonVariant::Danger
-        } else {
-            ButtonVariant::Submit
-        })
-        .control_size(ControlSize::ExtraLarge)
-        .disabled(empty)
-        .on_press(move |s: &mut Ui| {
-            if running {
-                s.stop_session(&device);
-            } else {
-                s.start_session();
-            }
+fn connect_steps(s: &Ui, k: &Kit) -> El {
+    let steps = [
+        "session.stepUsb",
+        "session.stepPlug",
+        "session.stepAuthorize",
+    ];
+    let mut list = col().w_full().gap(6.0).mt(10.0);
+    for (index, key) in steps.into_iter().enumerate() {
+        list = list.child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .items_start()
+                .child(
+                    el().size(16.0, 16.0)
+                        .radius(8.0)
+                        .fill(k.c.info.bg)
+                        .center()
+                        .child(
+                            text((index + 1).to_string())
+                                .font(k.ty.small_medium)
+                                .color(k.c.info.fg),
+                        ),
+                )
+                .child(
+                    text(tr(s, key))
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .wrap(),
+                ),
+        );
+    }
+    list
+}
+
+fn session_device_row(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
+    let avatar = el()
+        .size(28.0, 28.0)
+        .radius(6.0)
+        .fill(k.c.layer_03)
+        .center()
+        .child(rune::icon(&icons::PHONE, 15.0).color(k.c.icon_base));
+    let trigger = IconButton::new(&icons::MORE)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Regular)
+        .label(tr(s, "session.deviceMenu"))
+        .on_press(|s: &mut Ui| {
+            s.device_menu_open = true;
+            s.open_select = None;
         })
         .build(k)
-        .min_w(120.0)
-        .key("start-stop");
-    col()
-        .key("actionbar")
+        .key("device-menu-trigger");
+    let trigger = Menu::new("device-menu")
+        .label(tr(s, "session.deviceMenu"))
+        .trigger(trigger)
+        .open(s.device_menu_open)
+        .item(
+            MenuItem::new(tr(s, "device.disconnect"))
+                .danger(true)
+                .on_select(|s: &mut Ui| {
+                    s.device_menu_open = false;
+                    s.request_disconnect();
+                }),
+        )
+        .on_close(|s: &mut Ui| s.device_menu_open = false)
+        .build(k, layer);
+    row()
         .w_full()
-        .child(el().h(1.0).w_full().fill(k.c.border_muted))
+        .gap(8.0)
+        .center_y()
+        .pt(10.0)
+        .pb(10.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted)
+        .child(avatar)
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(
+                    text(selected_device_label(s))
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base)
+                        .truncate(),
+                )
+                .child(
+                    text(format!(
+                        "{} · {}",
+                        s.config.device,
+                        selected_device_transport(s)
+                    ))
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .dir(rune::Direction::Ltr)
+                    .truncate(),
+                ),
+        )
+        .child(trigger)
+}
+
+fn session_panel(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
+    let state = session_state(s);
+    let running = state == SessionState::Running;
+    let mut head = row().w_full().gap(6.0).center_y().child(
+        text(tr(s, "session.title"))
+            .font(k.ty.ui_medium)
+            .color(k.c.text_base),
+    );
+    if running {
+        head = head.child(el().size(5.0, 5.0).radius(2.5).fill(k.c.success.fg));
+    }
+    let mut panel = col()
+        .key("session-panel")
+        .w(260.0)
+        .padding(16.0)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_base)
+        .radius(k.radius.lg)
+        .child(head);
+
+    match state {
+        SessionState::NoDevice => {
+            panel = panel
+                .child(
+                    el().size(36.0, 36.0)
+                        .radius(8.0)
+                        .mt(14.0)
+                        .fill(k.c.layer_03)
+                        .center()
+                        .child(rune::icon(&icons::PHONE, 18.0).color(k.c.icon_muted)),
+                )
+                .child(
+                    text(tr(s, "ui.noDevice"))
+                        .font(k.ty.body_medium)
+                        .color(k.c.text_base)
+                        .mt(10.0),
+                )
+                .child(
+                    text(tr(s, "device.emptyBody"))
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .mt(4.0)
+                        .wrap(),
+                )
+                .child(connect_steps(s, k))
+                .child(
+                    Button::new(tr(s, "sidebar.connect"))
+                        .variant(ButtonVariant::Submit)
+                        .control_size(ControlSize::ExtraLarge)
+                        .on_press(|s: &mut Ui| s.connect_open = true)
+                        .build(k)
+                        .w_full()
+                        .mt(16.0)
+                        .key("session-cta"),
+                )
+                .child(
+                    Button::new(tr(s, "sidebar.refresh"))
+                        .variant(ButtonVariant::Outline)
+                        .control_size(ControlSize::Regular)
+                        .on_press(|s: &mut Ui| s.refresh_devices())
+                        .build(k)
+                        .w_full()
+                        .mt(8.0),
+                )
+                .child(
+                    text(tr(s, "session.noDeviceHint"))
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .mt(12.0)
+                        .wrap(),
+                );
+        }
+        SessionState::Downloading => {
+            panel = panel
+                .child(session_device_row(s, k, layer))
+                .child(
+                    Progress::new(Some(s.download.percent as f32 / 100.0))
+                        .label(tr(s, "session.downloading"))
+                        .show_value()
+                        .build(k)
+                        .mt(16.0),
+                )
+                .child(
+                    text(tr(s, "session.downloadBody"))
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .mt(8.0)
+                        .wrap(),
+                )
+                .child(
+                    Button::new(tr(s, "session.downloading"))
+                        .variant(ButtonVariant::Loading)
+                        .control_size(ControlSize::ExtraLarge)
+                        .build(k)
+                        .w_full()
+                        .mt(16.0)
+                        .key("session-cta"),
+                );
+        }
+        SessionState::NoCore => {
+            panel = panel
+                .child(session_device_row(s, k, layer))
+                .child(
+                    el().size(36.0, 36.0)
+                        .radius(8.0)
+                        .mt(14.0)
+                        .fill(k.c.warning.bg)
+                        .border(0.5, k.c.warning.border)
+                        .center()
+                        .child(rune::icon(k.glyph.circle_x, 18.0).color(k.c.warning.fg)),
+                )
+                .child(
+                    text(tr(s, "session.noCoreTitle"))
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base)
+                        .mt(10.0),
+                )
+                .child(
+                    text(if s.scrcpy_message.is_empty() {
+                        tr(s, "session.noCoreBody").to_string()
+                    } else {
+                        s.scrcpy_message.clone()
+                    })
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .mt(4.0)
+                    .wrap(),
+                )
+                .child(
+                    Button::new(tr(s, "header.installCore"))
+                        .variant(ButtonVariant::Submit)
+                        .control_size(ControlSize::ExtraLarge)
+                        .on_press(|s: &mut Ui| s.download_scrcpy())
+                        .build(k)
+                        .w_full()
+                        .mt(16.0)
+                        .key("session-cta"),
+                )
+                .child(
+                    folder_button(s, k, tr(s, "header.selectFolder"), |s, path| {
+                        s.set_scrcpy_path(Some(path.to_string_lossy().to_string()));
+                    })
+                    .w_full()
+                    .mt(8.0)
+                    .key("session-choose-folder"),
+                )
+                .child(
+                    text(tr(s, "session.noCoreHint"))
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .mt(12.0)
+                        .wrap(),
+                );
+        }
+        SessionState::Running => {
+            let device = s.config.device.clone();
+            let snapshot = s.session_snapshots.get(&device);
+            let mode = snapshot.map(|snap| snap.mode).unwrap_or(s.tab);
+            let config = snapshot.map(|snap| &snap.config).unwrap_or(&s.config);
+            panel = panel
+                .child(
+                    text(
+                        s.session_elapsed(&device)
+                            .map(hms)
+                            .unwrap_or_else(|| "00:00:00".into()),
+                    )
+                    .font(rune::TextStyle::new(26.0, 600.0).mono().lh(32.0))
+                    .color(k.c.text_base)
+                    .dir(rune::Direction::Ltr)
+                    .mt(14.0),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .gap(6.0)
+                        .center_y()
+                        .mt(2.0)
+                        .child(el().size(5.0, 5.0).radius(2.5).fill(k.c.success.fg))
+                        .child(
+                            text(tr(s, "device.live"))
+                                .font(k.ty.small_medium)
+                                .color(k.c.success.fg),
+                        ),
+                )
+                .child(session_device_row(s, k, layer))
+                .child(kv_row(
+                    k,
+                    tr(s, "session.mode"),
+                    session_mode_label(s, mode).into(),
+                ))
+                .child(kv_row(
+                    k,
+                    tr(s, "session.picture"),
+                    session_picture(s, mode, config),
+                ))
+                .child(kv_row(
+                    k,
+                    tr(s, "session.encoding"),
+                    session_encoding(config),
+                ))
+                .child(el().h(16.0))
+                .child(
+                    Button::new(tr(s, "controlPanel.stopSession"))
+                        .variant(ButtonVariant::Danger)
+                        .control_size(ControlSize::ExtraLarge)
+                        .on_press(move |s: &mut Ui| s.stop_session(&device))
+                        .build(k)
+                        .w_full()
+                        .key("session-cta"),
+                )
+                .child(
+                    Button::new(tr(s, "session.recenter"))
+                        .variant(ButtonVariant::Outline)
+                        .control_size(ControlSize::Regular)
+                        .on_press(move |s: &mut Ui| {
+                            let _ = commands::recenter_scrcpy_window(
+                                s.state.clone(),
+                                s.config.device.clone(),
+                            );
+                        })
+                        .build(k)
+                        .w_full()
+                        .mt(8.0)
+                        .key("session-recenter"),
+                )
+                .child(
+                    text(tr(s, "session.shortcutRecenter"))
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .mt(12.0)
+                        .wrap(),
+                );
+        }
+        SessionState::Ready => {
+            let label = match s.tab {
+                SessionKind::Mirror => tr(s, "controlPanel.startMission"),
+                SessionKind::Camera => tr(s, "controlPanel.engageCamera"),
+                SessionKind::Desktop => tr(s, "controlPanel.ejectToDesktop"),
+            };
+            panel = panel
+                .child(session_device_row(s, k, layer))
+                .child(kv_row(
+                    k,
+                    tr(s, "session.mode"),
+                    session_mode_label(s, s.tab).into(),
+                ))
+                .child(kv_row(
+                    k,
+                    tr(s, "session.picture"),
+                    session_picture(s, s.tab, &s.config),
+                ))
+                .child(kv_row(
+                    k,
+                    tr(s, "session.encoding"),
+                    session_encoding(&s.config),
+                ))
+                .child(check_row(
+                    k,
+                    tr(s, "session.checkCore").to_string(),
+                    s.scrcpy_ok != Some(false),
+                ))
+                .child(check_row(k, tr(s, "session.checkDevice").to_string(), true))
+                .child(el().h(16.0))
+                .child(
+                    Button::new(label)
+                        .variant(ButtonVariant::Submit)
+                        .control_size(ControlSize::ExtraLarge)
+                        .on_press(|s: &mut Ui| s.start_session())
+                        .build(k)
+                        .w_full()
+                        .key("session-cta"),
+                )
+                .child(
+                    text(tr(s, "session.shortcutRecenter"))
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .mt(12.0)
+                        .wrap(),
+                );
+        }
+    }
+    panel
+}
+
+fn hms(duration: std::time::Duration) -> String {
+    let seconds = duration.as_secs();
+    format!(
+        "{:02}:{:02}:{:02}",
+        seconds / 3600,
+        (seconds % 3600) / 60,
+        seconds % 60
+    )
+}
+
+fn empty_main(s: &Ui, k: &Kit) -> El {
+    let steps = [
+        ("01", "session.stepUsb"),
+        ("02", "session.stepPlug"),
+        ("03", "session.stepAuthorize"),
+    ];
+    let mut step_cells = Vec::new();
+    for (number, key) in steps {
+        step_cells.push(
+            col()
+                .grow(1.0)
+                .min_w(180.0)
+                .gap(4.0)
+                .child(text(number).font(k.ty.small_medium).color(k.c.text_accent))
+                .child(text(tr(s, key)).font(k.ty.ui).color(k.c.text_base).wrap()),
+        );
+    }
+    let mut strip = col()
+        .key("empty-main")
+        .w_full()
+        .max_w(720.0)
+        .self_center()
+        .padding(24.0)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted)
+        .radius(k.radius.lg)
+        .child(
+            text(tr(s, "session.connectTitle"))
+                .font(rune::TextStyle::new(20.0, 600.0).lh(28.0))
+                .color(k.c.text_base),
+        )
+        .child(
+            text(tr(s, "session.connectBody"))
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .mt(4.0)
+                .wrap(),
+        )
         .child(
             row()
                 .w_full()
-                .h(60.0)
-                .px(32.0)
-                .justify_center()
-                .center_y()
-                .child(
-                    row()
-                        .w(720.0)
-                        .gap(12.0)
-                        .center_y()
-                        .child(action_summary(s, k))
-                        .child(button),
-                ),
+                .flex_wrap()
+                .gap(20.0)
+                .mt(24.0)
+                .children(step_cells),
         )
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .mt(24.0)
+                .child(
+                    Button::new(tr(s, "sidebar.wirelessConnect"))
+                        .variant(ButtonVariant::Submit)
+                        .control_size(ControlSize::ExtraLarge)
+                        .on_press(|s: &mut Ui| s.connect_open = true)
+                        .build(k)
+                        .key("device-connect"),
+                )
+                .child(
+                    Button::new(tr(s, "sidebar.refresh"))
+                        .variant(ButtonVariant::Outline)
+                        .control_size(ControlSize::Large)
+                        .on_press(|s: &mut Ui| s.refresh_devices())
+                        .build(k),
+                ),
+        );
+    if s.download.active {
+        strip = strip.child(
+            Progress::new(Some(s.download.percent as f32 / 100.0))
+                .label(tr(s, "session.downloading"))
+                .show_value()
+                .build(k)
+                .mt(20.0),
+        );
+    } else if s.scrcpy_ok == Some(false) {
+        strip = strip.child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .mt(20.0)
+                .child(rune::icon(k.glyph.circle_x, 14.0).color(k.c.warning.fg))
+                .child(
+                    text(tr(s, "session.missingCoreLink"))
+                        .font(k.ty.small)
+                        .color(k.c.warning.fg)
+                        .grow(1.0),
+                )
+                .child(
+                    Button::new(tr(s, "header.installCore"))
+                        .variant(ButtonVariant::Outline)
+                        .control_size(ControlSize::Small)
+                        .on_press(|s: &mut Ui| s.download_scrcpy())
+                        .build(k),
+                ),
+        );
+    }
+    strip
 }
 
+#[allow(dead_code)]
 fn console_strip(s: &Ui, k: &Kit) -> El {
     let preview = s
         .logs
@@ -1887,7 +2714,8 @@ fn console_strip(s: &Ui, k: &Kit) -> El {
         .unwrap_or_default();
     let preview_text = text(preview)
         .font(k.ty.mono)
-        .color(k.c.text_faint)
+        .color(k.c.text_muted)
+        .dir(rune::Direction::Ltr)
         .truncate()
         .grow(1.0);
     let preview_text = if s.console_open {
@@ -1895,45 +2723,37 @@ fn console_strip(s: &Ui, k: &Kit) -> El {
     } else {
         preview_text.live_region(LiveRegion::Polite)
     };
-    let mut header = row()
+    let header = row()
         .key("console-toggle")
         .w_full()
-        .h(44.0)
+        .h(40.0)
         .px(32.0)
+        .gap(10.0)
         .center_y()
-        .label(tr(s, "logPanel.systemConsole"))
+        .label(tr(s, "logPanel.log"))
         .expanded(s.console_open)
         .focusable(true)
         .role("button")
-        .on_press(|s: &mut Ui| s.console_open = !s.console_open);
-    header = k.interactive(header);
-    let header = header
-        .child(row().grow(1.0))
+        .on_press(|s: &mut Ui| s.console_open = !s.console_open)
+        .child(rune::icon(&glyphs::FILE_CODE, 14.0).color(k.c.icon_muted))
         .child(
-            row()
-                .w(720.0)
-                .gap(8.0)
-                .center_y()
-                .child(rune::icon(&glyphs::FILE_CODE, 14.0).color(k.c.icon_muted))
-                .child(
-                    text(tr(s, "logPanel.systemConsole"))
-                        .font(k.ty.ui_medium)
-                        .color(k.c.text_muted),
-                )
-                .child(preview_text)
-                .child(
-                    rune::icon(
-                        if s.console_open {
-                            k.glyph.chevron_up
-                        } else {
-                            k.glyph.chevron_down
-                        },
-                        16.0,
-                    )
-                    .color(k.c.icon_muted),
-                ),
+            text(tr(s, "logPanel.log"))
+                .font(k.ty.small_medium)
+                .color(k.c.text_muted),
         )
-        .child(row().grow(1.0));
+        .child(preview_text)
+        .child(
+            rune::icon(
+                if s.console_open {
+                    k.glyph.chevron_up
+                } else {
+                    k.glyph.chevron_down
+                },
+                16.0,
+            )
+            .color(k.c.icon_muted),
+        );
+    let header = k.interactive(header);
     let mut strip = col()
         .key("console")
         .w_full()
@@ -1948,23 +2768,30 @@ fn console_strip(s: &Ui, k: &Kit) -> El {
                 entry = entry.live_region(LiveRegion::Polite);
             }
             entry = entry
-                .child(text(time.clone()).font(k.ty.mono).color(k.c.text_faint))
+                .child(
+                    text(time.clone())
+                        .font(k.ty.mono)
+                        .color(k.c.text_muted)
+                        .dir(rune::Direction::Ltr),
+                )
                 .child(
                     text(line.clone())
                         .font(k.ty.mono)
                         .color(k.c.text_muted)
+                        .dir(rune::Direction::Ltr)
                         .truncate(),
                 );
             logs = logs.child(entry);
         }
         let logs = logs
             .scroll(ScrollSpec { stick_bottom: true })
-            .h(120.0)
+            .h(180.0)
             .min_h(0.0);
         let body = col()
-            .w(720.0)
+            .w_full()
+            .max_w(1200.0)
             .self_center()
-            .gap(4.0)
+            .gap(6.0)
             .child(
                 row()
                     .w_full()
@@ -2007,6 +2834,23 @@ fn console_strip(s: &Ui, k: &Kit) -> El {
 }
 
 fn main_view(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
+    let body = if has_device(s) {
+        row()
+            .w_full()
+            .gap(24.0)
+            .items_start()
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .child(page_header(s, k))
+                    .child(mode_row(s, k))
+                    .child(settings_card(s, k, layer)),
+            )
+            .child(session_panel(s, k, layer))
+    } else {
+        col().w_full().child(empty_main(s, k))
+    };
     let scroll = col()
         .w_full()
         .grow(1.0)
@@ -2015,18 +2859,9 @@ fn main_view(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
             stick_bottom: false,
         })
         .px(32.0)
-        .pt(24.0)
+        .pt(28.0)
         .pb(16.0)
-        .child(
-            col()
-                .w_full()
-                .max_w(720.0)
-                .self_center()
-                .grow(1.0)
-                .child(mode_row(s, k))
-                .child(device_head(s, k))
-                .child(settings_card(s, k, layer)),
-        );
+        .child(col().w_full().max_w(1200.0).self_center().child(body));
     col()
         .key("main")
         .grow(1.0)
@@ -2034,7 +2869,6 @@ fn main_view(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
         .min_w(0.0)
         .fill(k.c.bg_base)
         .child(scroll)
-        .child(actionbar(s, k))
         .child(console_strip(s, k))
 }
 
@@ -2118,17 +2952,73 @@ fn topbar(s: &Ui, k: &Kit, insets: rune::ChromeInsets) -> El {
 }
 
 fn rail(s: &Ui, k: &Kit) -> El {
-    let refresh = Button::new(tr(s, "sidebar.refresh"))
-        .variant(ButtonVariant::GhostMuted)
+    let refresh = IconButton::new(&icons::ROTATE)
+        .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
+        .label(tr(s, "sidebar.refresh"))
         .disabled(s.is_refreshing)
         .on_press(|s: &mut Ui| s.refresh_devices())
-        .build(k);
+        .build(k)
+        .key("refresh-devices");
+    let add = IconButton::new(&icons::PLUS)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .label(tr(s, "sidebar.wirelessConnect"))
+        .on_press(|s: &mut Ui| s.connect_open = true)
+        .build(k)
+        .key("open-connect");
+    let actions = row().gap(2.0).child(refresh).child(add);
     let mut sidebar = Sidebar::new().header(
-        SidebarHeader::new(tr(s, "sidebar.deviceHub"))
-            .action(refresh)
+        SidebarHeader::new(tr(s, "sidebar.devices"))
+            .action(actions)
             .build(k),
     );
+    if !s.running.is_empty() {
+        let stop_all = IconButton::new(&icons::POWER)
+            .variant(IconButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .label(tr(s, "session.stopAll"))
+            .on_press(|s: &mut Ui| s.stop_all_confirm = true)
+            .build(k)
+            .key("stop-all");
+        let mut running_rows = Vec::new();
+        for serial in s.running.keys() {
+            let known = s.devices.iter().find(|d| d.serial == *serial);
+            let label = known
+                .map(|d| d.label().to_string())
+                .unwrap_or_else(|| serial.clone());
+            let subtitle = known
+                .map(|d| {
+                    let mode = s
+                        .session_snapshots
+                        .get(serial)
+                        .map(|snap| snap.mode)
+                        .unwrap_or(s.tab);
+                    format!("{} · {}", d.serial, session_mode_label(s, mode))
+                })
+                .unwrap_or_else(|| tr(s, "device.live").to_string());
+            let target = serial.clone();
+            running_rows.push(
+                SidebarRow::new(label)
+                    .subtitle(subtitle)
+                    .icon(&icons::PHONE)
+                    .selected(s.config.device == *serial)
+                    .status(RowStatus::Other(
+                        el().size(6.0, 6.0).radius(3.0).fill(k.c.success.fg),
+                    ))
+                    .on_select(move |s: &mut Ui, _| s.select_device(target.clone()))
+                    .build(k)
+                    .key(format!("running-{serial}")),
+            );
+        }
+        sidebar = sidebar.section(
+            SidebarSection::new(tr(s, "session.running"))
+                .key("running-section")
+                .count(s.running.len())
+                .action(stop_all)
+                .rows(running_rows),
+        );
+    }
     let mut devices = Vec::new();
     if s.devices.is_empty() {
         devices.push(
@@ -2183,13 +3073,6 @@ fn rail(s: &Ui, k: &Kit) -> El {
         col()
             .w_full()
             .gap(2.0)
-            .child(
-                SidebarRow::new(tr(s, "sidebar.wirelessConnect"))
-                    .icon(&icons::MONITOR)
-                    .on_select(|s: &mut Ui, _| s.connect_open = true)
-                    .build(k)
-                    .key("open-connect"),
-            )
             .child(
                 SidebarRow::new(tr(s, "sidebar.flashPushFiles"))
                     .icon(&icons::PASTE)
@@ -2301,259 +3184,6 @@ fn drawer_appearance(s: &Ui, k: &Kit, _layer: &mut Vec<El>, system_dark: bool) -
     drawer_section(k, tr(s, "settings.appearance"), content)
 }
 
-fn drawer_behavior(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
-    let switches = vec![
-        switch_row(
-            k,
-            tr(s, "sessionBehavior.stayAwake"),
-            s.config.stay_awake.unwrap_or(false),
-            |s| {
-                flip(&mut s.config.stay_awake, false);
-                s.save_config();
-            },
-        ),
-        switch_row(
-            k,
-            tr(s, "sessionBehavior.keepActive"),
-            s.config.keep_active.unwrap_or(false),
-            |s| {
-                flip(&mut s.config.keep_active, false);
-                s.save_config();
-            },
-        ),
-        switch_row(
-            k,
-            tr(s, "sessionBehavior.screenOff"),
-            s.config.turn_off.unwrap_or(false),
-            |s| {
-                flip(&mut s.config.turn_off, false);
-                s.save_config();
-            },
-        ),
-        switch_row(
-            k,
-            tr(s, "sessionBehavior.alwaysOnTop"),
-            s.config.always_on_top.unwrap_or(false),
-            |s| {
-                flip(&mut s.config.always_on_top, false);
-                s.save_config();
-            },
-        ),
-        switch_row(
-            k,
-            tr(s, "sessionBehavior.fullScreen"),
-            s.config.fullscreen.unwrap_or(false),
-            |s| {
-                flip(&mut s.config.fullscreen, false);
-                s.save_config();
-            },
-        ),
-        switch_row(
-            k,
-            tr(s, "sessionBehavior.borderless"),
-            s.config.borderless.unwrap_or(false),
-            |s| {
-                flip(&mut s.config.borderless, false);
-                s.save_config();
-            },
-        ),
-        switch_row(
-            k,
-            tr(s, "sessionBehavior.rememberWindowPosition"),
-            s.remember_position,
-            |s| s.toggle_remember_position(),
-        ),
-        switch_row(
-            k,
-            tr(s, "sessionBehavior.recordFeed"),
-            s.config.record.unwrap_or(false),
-            |s| {
-                flip(&mut s.config.record, false);
-                s.save_config();
-            },
-        ),
-        switch_row(
-            k,
-            tr(s, "sessionBehavior.showTouches"),
-            s.config.show_touches.unwrap_or(false),
-            |s| {
-                flip(&mut s.config.show_touches, false);
-                s.save_config();
-            },
-        ),
-        switch_row(
-            k,
-            tr(s, "sessionBehavior.disableScreensaver"),
-            s.config.disable_screensaver.unwrap_or(false),
-            |s| {
-                flip(&mut s.config.disable_screensaver, false);
-                s.save_config();
-            },
-        ),
-        switch_row(
-            k,
-            tr(s, "sessionBehavior.powerOffOnClose"),
-            s.config.power_off_on_close.unwrap_or(false),
-            |s| {
-                flip(&mut s.config.power_off_on_close, false);
-                s.save_config();
-            },
-        ),
-        switch_row(
-            k,
-            tr(s, "sessionBehavior.printFps"),
-            s.config.print_fps.unwrap_or(false),
-            |s| {
-                flip(&mut s.config.print_fps, false);
-                s.save_config();
-            },
-        ),
-    ];
-    let mut content = col()
-        .w_full()
-        .gap(8.0)
-        .child(pair_rows(switches))
-        .child(field(
-            tr(s, "sessionBehavior.audioCodec"),
-            select_control(
-                s,
-                k,
-                layer,
-                "audio",
-                AUDIO_CODEC,
-                s.config.audio_codec.as_deref().unwrap_or("auto"),
-                tr(s, "sessionBehavior.audioCodec"),
-                170.0,
-            ),
-            k,
-        ))
-        .child(field(
-            tr(s, "sessionBehavior.audioSource"),
-            select_control(
-                s,
-                k,
-                layer,
-                "audio_source",
-                AUDIO_SOURCE_OPTIONS,
-                s.config.audio_source.as_deref().unwrap_or("output"),
-                tr(s, "sessionBehavior.audioSource"),
-                220.0,
-            ),
-            k,
-        ))
-        .child(field(
-            tr(s, "sessionBehavior.audioBitRate"),
-            select_control(
-                s,
-                k,
-                layer,
-                "audio_bit_rate",
-                AUDIO_BIT_RATE_OPTIONS,
-                s.config.audio_bit_rate.as_deref().unwrap_or("default"),
-                tr(s, "sessionBehavior.audioBitRate"),
-                170.0,
-            ),
-            k,
-        ))
-        .child(audio_buffer_field(s, k))
-        .child(screen_off_timeout_field(s, k))
-        .child(advanced_text_field(
-            k,
-            tr(s, "sessionBehavior.startApp"),
-            tr(s, "controlPanel.startAppPlaceholder"),
-            &s.start_app,
-            |s| &s.start_app,
-            |s| &mut s.start_app,
-            commit_start_app,
-        ))
-        .child(field(
-            tr(s, "sessionBehavior.startAppPick"),
-            start_app_picker(s, k, layer),
-            k,
-        ));
-    if s.config.record.unwrap_or(false) {
-        content = content
-            .child(
-                row()
-                    .w_full()
-                    .gap(8.0)
-                    .center_y()
-                    .child(
-                        text(
-                            s.config
-                                .record_path
-                                .as_deref()
-                                .unwrap_or_else(|| tr(s, "sessionBehavior.defaultVideosFolder")),
-                        )
-                        .font(k.ty.small)
-                        .color(k.c.text_faint)
-                        .truncate()
-                        .grow(1.0),
-                    )
-                    .child(folder_button(
-                        s,
-                        k,
-                        tr(s, "sessionBehavior.change"),
-                        |s, path| {
-                            s.set_record_path(path.to_string_lossy().to_string());
-                        },
-                    )),
-            )
-            .child(field(
-                tr(s, "sessionBehavior.recordFormat"),
-                select_control(
-                    s,
-                    k,
-                    layer,
-                    "record_format",
-                    RECORD_FORMAT_OPTIONS,
-                    s.config.record_format.as_deref().unwrap_or("mkv"),
-                    tr(s, "sessionBehavior.recordFormat"),
-                    170.0,
-                ),
-                k,
-            ))
-            .child(record_time_limit_field(s, k))
-            .child(switch_row(
-                k,
-                tr(s, "sessionBehavior.recordNoPlayback"),
-                s.config.record_no_playback.unwrap_or(false),
-                |s| {
-                    flip(&mut s.config.record_no_playback, false);
-                    s.save_config();
-                },
-            ))
-            .child(switch_row(
-                k,
-                tr(s, "sessionBehavior.noWindow"),
-                s.config.no_window.unwrap_or(false),
-                |s| {
-                    flip(&mut s.config.no_window, false);
-                    s.save_config();
-                },
-            ))
-            .child(switch_row(
-                k,
-                tr(s, "sessionBehavior.noVideoPlayback"),
-                s.config.no_video_playback.unwrap_or(false),
-                |s| {
-                    flip(&mut s.config.no_video_playback, false);
-                    s.save_config();
-                },
-            ))
-            .child(switch_row(
-                k,
-                tr(s, "sessionBehavior.noAudioPlayback"),
-                s.config.no_audio_playback.unwrap_or(false),
-                |s| {
-                    flip(&mut s.config.no_audio_playback, false);
-                    s.save_config();
-                },
-            ));
-    }
-    drawer_section(k, tr(s, "sessionBehavior.title"), content)
-}
-
 fn shortcut_row(k: &Kit, label: &str, keys: &[&str]) -> El {
     row()
         .w_full()
@@ -2649,9 +3279,39 @@ fn drawer_core(s: &Ui, k: &Kit) -> El {
                     .w_full()
                     .gap(1.0)
                     .child(text("scrcpy").font(k.ty.ui_medium).color(k.c.text_base))
-                    .child(text(path).font(k.ty.small).color(k.c.text_faint).truncate()),
+                    .child(text(path).font(k.ty.small).color(k.c.text_muted).truncate()),
             )
             .child(buttons),
+    )
+}
+
+fn drawer_session_options(s: &Ui, k: &Kit) -> El {
+    drawer_section(
+        k,
+        tr(s, "settings.sessionOptions"),
+        col()
+            .w_full()
+            .gap(8.0)
+            .child(
+                text(tr(s, "settings.sessionOptionsHint"))
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .wrap(),
+            )
+            .child(
+                Button::new(tr(s, "settings.openLaunch"))
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Regular)
+                    .on_press_tx(|s: &mut Ui, tx: &mut rune::Tx| {
+                        s.settings_open = false;
+                        s.open_select = None;
+                        s.advanced_open = true;
+                        s.advanced_group = None;
+                        tx.scroll_into_view("advanced-toggle");
+                    })
+                    .build(k)
+                    .key("open-launch-settings"),
+            ),
     )
 }
 
@@ -2664,7 +3324,7 @@ fn settings_drawer(s: &Ui, k: &Kit, layer: &mut Vec<El>, system_dark: bool) {
         .w_full()
         .gap(20.0)
         .child(drawer_appearance(s, k, &mut popups, system_dark))
-        .child(drawer_behavior(s, k, &mut popups))
+        .child(drawer_session_options(s, k))
         .child(drawer_core(s, k));
     let header = row()
         .w_full()
@@ -3021,6 +3681,56 @@ fn end_adb_dialog(s: &Ui, k: &Kit, layer: &mut Vec<El>) {
         .build(k, layer);
 }
 
+fn stop_all_dialog(s: &Ui, k: &Kit, layer: &mut Vec<El>) {
+    let count = s.running.len();
+    let count_text = count.to_string();
+    Dialog::new("stop-all", tr(s, "session.stopAllTitle"))
+        .open(s.stop_all_confirm)
+        .width(420.0)
+        .fit()
+        .on_close(|s: &mut Ui| s.stop_all_confirm = false)
+        .child(
+            col()
+                .w_full()
+                .padding(16.0)
+                .gap(12.0)
+                .child(
+                    text(tv(
+                        &s.locale,
+                        "session.stopAllBody",
+                        &[("count", &count_text)],
+                    ))
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .wrap(),
+                )
+                .child(
+                    row()
+                        .gap(8.0)
+                        .child(
+                            Button::new(tr(s, "session.stopAllConfirm"))
+                                .variant(ButtonVariant::Danger)
+                                .control_size(ControlSize::Regular)
+                                .on_press(|s: &mut Ui| {
+                                    s.stop_all_confirm = false;
+                                    s.stop_all_sessions();
+                                })
+                                .build(k)
+                                .key("stop-all-confirm"),
+                        )
+                        .child(
+                            Button::new(tr(s, "common.cancel"))
+                                .variant(ButtonVariant::Ghost)
+                                .control_size(ControlSize::Regular)
+                                .on_press(|s: &mut Ui| s.stop_all_confirm = false)
+                                .build(k)
+                                .key("stop-all-cancel"),
+                        ),
+                ),
+        )
+        .build(k, layer);
+}
+
 fn disconnect_dialog(s: &Ui, k: &Kit, layer: &mut Vec<El>) {
     Dialog::new("disconnect", tr(s, "device.disconnectConfirmTitle"))
         .open(s.disconnect_confirm)
@@ -3211,6 +3921,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     locale_options(s, k, &mut layer);
     end_adb_dialog(s, k, &mut layer);
     disconnect_dialog(s, k, &mut layer);
+    stop_all_dialog(s, k, &mut layer);
     update_dialog(s, k, &mut layer);
     onboarding_dialog(s, k, &mut layer);
     alert_dialog(s, k, &mut layer);
@@ -3245,6 +3956,31 @@ mod tests {
             camera_facing: camera_facing.map(str::to_string),
             ..ScrcpyConfig::default()
         }
+    }
+
+    #[test]
+    fn elapsed_timer_uses_hours_minutes_seconds() {
+        assert_eq!(hms(std::time::Duration::from_secs(0)), "00:00:00");
+        assert_eq!(hms(std::time::Duration::from_secs(754)), "00:12:34");
+        assert_eq!(hms(std::time::Duration::from_secs(3661)), "01:01:01");
+    }
+
+    #[test]
+    fn session_state_prefers_running_then_missing_core_then_no_device() {
+        let mut ui = Ui::default();
+        ui.apply_fixture(false, SessionKind::Mirror);
+        assert_eq!(session_state(&ui), SessionState::Ready);
+
+        ui.running.insert("706fc5a1".into(), true);
+        assert_eq!(session_state(&ui), SessionState::Running);
+
+        ui.running.clear();
+        ui.scrcpy_ok = Some(false);
+        assert_eq!(session_state(&ui), SessionState::NoCore);
+
+        ui.scrcpy_ok = Some(true);
+        ui.devices.clear();
+        assert_eq!(session_state(&ui), SessionState::NoDevice);
     }
 
     #[test]
