@@ -583,11 +583,17 @@ pub async fn get_devices(custom_path: Option<String>) -> serde_json::Value {
                 let out_str = String::from_utf8_lossy(&o.stdout);
                 let mut devices: Vec<String> = Vec::new();
                 let mut device_models = serde_json::Map::new();
+                // Plugged in but waiting for the phone's "Allow USB debugging".
+                let mut unauthorized: Vec<String> = Vec::new();
                 for line in out_str.lines().skip(1) {
                     // Skip "List of devices attached"
                     let Some((serial, state)) = parse_adb_device_line(line) else {
                         continue;
                     };
+                    if state == "unauthorized" {
+                        unauthorized.push(serial);
+                        continue;
+                    }
                     if state != "device" {
                         continue;
                     }
@@ -603,7 +609,8 @@ pub async fn get_devices(custom_path: Option<String>) -> serde_json::Value {
                     "error": false,
                     "devices": devices,
                     "deviceModels": device_models,
-                    "friendly": friendly
+                    "friendly": friendly,
+                    "unauthorized": unauthorized
                 })
             } else {
                 json!({ "error": true, "message": "ADB returned error" })

@@ -85,6 +85,16 @@ def main() -> int:
                     f"{path.name}: {key} has different {{var}} placeholders than {REFERENCE}"
                 )
 
+    # CJK catalogs must not show raw English option words.
+    raw_words = {"default", "auto", "none", "disabled", "custom"}
+    for name in ("zh_CN.json", "zh_TW.json"):
+        path = CATALOGS / name
+        if not path.exists():
+            continue
+        for key, value in load(path).items():
+            if isinstance(value, str) and value.strip().lower() in raw_words:
+                failures.append(f"{name}: {key} is untranslated English ({value!r})")
+
     for warning in warnings:
         print(f"WARN i18n: {warning}")
     if failures:

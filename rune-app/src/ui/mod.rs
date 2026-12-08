@@ -1,3 +1,4 @@
+mod design;
 mod kit;
 pub mod state;
 

@@ -31,6 +31,13 @@ TOOLCHAIN = ROOT / "rust-toolchain.toml"
 WORKSPACE = ROOT / "Cargo.toml"
 
 
+def console_window_problems() -> list[str]:
+    """Release builds on Windows must not open a console window."""
+    main_rs = (ROOT / "rune-app" / "src" / "main.rs").read_text(encoding="utf-8")
+    marker = 'windows_subsystem = "windows"'
+    return [] if marker in main_rs else [f"main.rs lost `{marker}` (black console window)"]
+
+
 def consistency_problems() -> list[str]:
     """Static invariants that are easy to break and annoying to debug in CI."""
     problems: list[str] = []
@@ -110,6 +117,7 @@ def build_steps(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
             ("unit tests", ["cargo", "test", "--all-targets", "--locked"]),
             ("build", ["cargo", "build", "--all-targets", "--locked"]),
             ("i18n catalogs", [sys.executable, str(SCRIPTS / "check_i18n.py")]),
+            ("design rules", [sys.executable, str(SCRIPTS / "check_design.py")]),
         ]
 
     if not args.fast:
@@ -149,7 +157,7 @@ def main() -> int:
         parser.error("--fast already skips the visual layers")
 
     print("=== Consistency checks ===", flush=True)
-    problems = consistency_problems()
+    problems = consistency_problems() + console_window_problems()
     if problems:
         for problem in problems:
             print("  -", problem)

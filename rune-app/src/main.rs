@@ -4,6 +4,10 @@
 //! window and event loop; `backend::commands` keeps the scrcpy/adb logic and
 //! emits events into a channel that `Ui::poll` drains on the UI thread.
 
+// Release builds are a GUI, not a console program: without this, Windows
+// attaches a console window to the process when it is launched from Explorer or
+// Start-Process. Debug builds keep the console so Rune's logs stay visible.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 // Lints the ported command layer trips that are not worth restructuring.
 #![allow(clippy::collapsible_if)]
 #![allow(clippy::items_after_test_module)]
@@ -69,6 +73,43 @@ fn scene_running(s: &mut Ui) {
         .push(("12:34:56".into(), "[SYSTEM] Session started".into()));
 }
 
+fn advanced_open(s: &mut Ui, tab: SessionKind) {
+    s.apply_fixture(false, tab);
+    s.advanced_open = true;
+    s.advanced_group = Some("picture".into());
+}
+
+fn scene_adv_mirror(s: &mut Ui) {
+    advanced_open(s, SessionKind::Mirror);
+}
+
+fn scene_adv_camera(s: &mut Ui) {
+    advanced_open(s, SessionKind::Camera);
+}
+
+fn scene_adv_desktop(s: &mut Ui) {
+    advanced_open(s, SessionKind::Desktop);
+}
+
+fn scene_about(s: &mut Ui) {
+    s.apply_fixture(false, SessionKind::Mirror);
+    s.about_open = true;
+}
+
+fn scene_shortcuts(s: &mut Ui) {
+    s.apply_fixture(false, SessionKind::Mirror);
+    s.shortcuts_open = true;
+}
+
+fn scene_drawer(s: &mut Ui) {
+    s.apply_fixture(false, SessionKind::Mirror);
+    s.settings_open = true;
+}
+
+fn scene_narrow(s: &mut Ui) {
+    advanced_open(s, SessionKind::Desktop);
+}
+
 fn scene_blocked(s: &mut Ui) {
     s.apply_fixture(false, SessionKind::Mirror);
     s.scrcpy_ok = Some(false);
@@ -132,6 +173,11 @@ fn poll(ui: &mut Ui, _dt: f64, tx: &mut Tx) -> bool {
     if !ui.running.is_empty() {
         tx.wake_after(std::time::Duration::from_secs(1));
     }
+    // Live toasts animate their countdown bar.
+    if !ui.toasts.is_empty() {
+        tx.wake_after(std::time::Duration::from_millis(100));
+        return true;
+    }
     changed
 }
 
@@ -184,6 +230,13 @@ fn main() {
             ("compare-running", scene_running),
             ("compare-blocked", scene_blocked),
             ("compare-multi", scene_multi),
+            ("compare-adv-mirror", scene_adv_mirror),
+            ("compare-adv-camera", scene_adv_camera),
+            ("compare-adv-desktop", scene_adv_desktop),
+            ("compare-about", scene_about),
+            ("compare-shortcuts", scene_shortcuts),
+            ("compare-drawer", scene_drawer),
+            ("compare-narrow", scene_narrow),
         ],
         ..AppSpec::new("ScrcpyGUI", (1200.0, 890.0), Ui::default, ui::view)
     };

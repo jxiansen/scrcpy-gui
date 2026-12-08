@@ -120,6 +120,8 @@ pub struct ToastNote {
     pub seq: u64,
     pub title: String,
     pub description: String,
+    /// When the note appeared; drives the kit countdown bar.
+    pub born: Instant,
 }
 
 /// The GUI window's saved place, in physical desktop pixels (the space
@@ -272,6 +274,20 @@ pub struct Ui {
     pub advanced_group: Option<String>,
     /// The bottom console, expanded.
     pub console_open: bool,
+    /// Developer mode: shows the log strip and the debug options.
+    pub dev_mode: bool,
+    /// The virtual-display size was picked as "Custom": show its sliders.
+    pub vd_custom: bool,
+    /// The keyboard-shortcuts cheat sheet.
+    pub shortcuts_open: bool,
+    /// Serials plugged in but not yet allowed on the phone.
+    pub unauthorized: Vec<String>,
+    /// The update notice in the top bar was opened into its dialog.
+    pub update_dialog_open: bool,
+    /// Start mirroring as soon as a new USB device appears.
+    pub auto_start: bool,
+    /// Serials seen so far; `None` until the first device list seeds it.
+    seen_serials: Option<std::collections::BTreeSet<String>>,
     pub ip: TextEdit,
     pub pair_ip: TextEdit,
     pub pair_code: TextEdit,
@@ -380,6 +396,8 @@ impl Default for Ui {
         let locale: String = prefs.get("locale").unwrap_or_else(|| "zh-CN".into());
         let history: Vec<String> = prefs.get("history").unwrap_or_default();
         let remember_position: bool = prefs.get("remember_position").unwrap_or(true);
+        let dev_mode: bool = prefs.get("dev_mode").unwrap_or(false);
+        let auto_start: bool = prefs.get("auto_start").unwrap_or(true);
         Self {
             runtime,
             state,
@@ -411,6 +429,13 @@ impl Default for Ui {
             advanced_open: false,
             advanced_group: None,
             console_open: false,
+            dev_mode,
+            vd_custom: false,
+            shortcuts_open: false,
+            unauthorized: Vec::new(),
+            update_dialog_open: false,
+            auto_start,
+            seen_serials: None,
             ip: TextEdit::new(""),
             pair_ip: TextEdit::new(""),
             pair_code: TextEdit::new(""),
@@ -485,6 +510,8 @@ impl Ui {
         self.advanced_open = false;
         self.advanced_group = None;
         self.console_open = false;
+        // Fixtures keep the developer surfaces so their checks still see them.
+        self.dev_mode = true;
         self.connect_open = false;
         self.about_open = false;
         self.confirm_kill_adb = false;
@@ -696,7 +723,12 @@ impl Ui {
                         }
                     }
                     self.devices = devices;
+                    self.auto_start_new_usb();
                 }
+            }
+            "unauthorized-list" => {
+                self.unauthorized =
+                    serde_json::from_value::<Vec<String>>(ev.payload).unwrap_or_default();
             }
             "adb-killed" => self.refresh_devices(),
             "refresh-request" => self.refresh_devices(),
@@ -905,6 +937,7 @@ impl Ui {
             seq,
             title: title.into(),
             description: description.into(),
+            born: Instant::now(),
         });
         if self.toasts.len() > 3 {
             let extra = self.toasts.len() - 3;
@@ -1563,6 +1596,10 @@ impl Ui {
         if self.toasts.pop().is_some() {
             return true;
         }
+        if self.shortcuts_open {
+            self.shortcuts_open = false;
+            return true;
+        }
         if self.alert.is_some() {
             self.alert = None;
             return true;
@@ -1571,8 +1608,8 @@ impl Ui {
             self.onboarding_open = false;
             return true;
         }
-        if self.update.is_some() {
-            self.update = None;
+        if self.update_dialog_open {
+            self.update_dialog_open = false;
             return true;
         }
         if self.stop_all_confirm {
@@ -1652,6 +1689,31 @@ impl Ui {
     /// How long the selected device has been streaming, for the session panel.
     pub fn session_elapsed(&self, device: &str) -> Option<std::time::Duration> {
         self.session_started.get(device).map(Instant::elapsed)
+    }
+
+    /// Plug-and-mirror: a USB serial that was not in the previous list starts a
+    /// session with the last configuration. The first list only seeds the set,
+    /// so launching the app never starts anything by itself.
+    fn auto_start_new_usb(&mut self) {
+        let current: std::collections::BTreeSet<String> =
+            self.devices.iter().map(|d| d.serial.clone()).collect();
+        let Some(seen) = self.seen_serials.replace(current.clone()) else {
+            return;
+        };
+        if !self.auto_start || self.fixture || self.scrcpy_ok != Some(true) {
+            return;
+        }
+        let fresh = current.iter().find(|serial| {
+            !seen.contains(*serial)
+                && !serial.contains(':')
+                && !serial.contains("_adb-tls-")
+                && !serial.starts_with("adb-")
+                && !self.running.contains_key(*serial)
+        });
+        if let Some(serial) = fresh.cloned() {
+            self.select_device(serial);
+            self.start_session();
+        }
     }
 
     pub fn start_session(&mut self) {
@@ -2145,6 +2207,12 @@ async fn fetch_and_emit(
 
     *last_sig.lock_alive() = format!("{device_sig}#{mdns_sig}");
     sink.emit("device-list", devices);
+    sink.emit(
+        "unauthorized-list",
+        v.get("unauthorized")
+            .cloned()
+            .unwrap_or_else(|| Value::Array(vec![])),
+    );
     if mdns_ok {
         sink.emit("mdns-list", services);
     }

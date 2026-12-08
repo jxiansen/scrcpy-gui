@@ -28,13 +28,18 @@ SCENES = [
     "compare-dark", "compare-light", "compare-camera", "compare-desktop",
     "compare-en", "compare-empty", "compare-ar", "compare-running", "compare-blocked",
     "compare-multi",
+    # Overlay / expanded / minimum-size states that regressed before.
+    "compare-adv-mirror", "compare-adv-camera", "compare-adv-desktop",
+    "compare-about", "compare-shortcuts", "compare-drawer", "compare-narrow",
 ]
+SIZES = {"compare-narrow": "1080x760"}
 
 
 def render(scene: str, target: Path) -> bool:
+    size = ["--size", SIZES[scene]] if scene in SIZES else []
     proc = subprocess.run(
         ["cargo", "run", "-q", "-p", "scrcpy-gui", "--",
-         "--scene", scene, "--snap", str(target)],
+         "--scene", scene, "--snap", str(target), *size],
         cwd=ROOT,
         capture_output=True,
         text=True,

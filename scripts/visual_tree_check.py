@@ -42,16 +42,16 @@ BASE_RECTS = {
     "topbar": [0, 0, 1200, 48],
     "rail": [0, 48, 264, 842],
     "main": [265, 48, 935, 842],
-    "mode-row": [297, 146, 587, 34],
-    "settings-card": [297, 232, 587, 395],
-    "advanced-toggle": [317, 567, 547, 40],
-    "session-panel": [908, 76, 260, 298],
-    "session-cta": [924, 298, 228, 36],
+    "mode-row": [297, 148, 587, 34],
+    "settings-card": [297, 214, 587, 401],
+    "advanced-toggle": [317, 555, 547, 40],
+    "session-panel": [908, 80, 260, 188],
+    "session-cta": [924, 188, 228, 36],
     "console": [265, 849, 935, 41],
     "open-settings": [1030, 11.5, 24, 24],
-    "mode-mirror": [299, 148, 193, 30],
-    "mode-camera": [494, 148, 193, 30],
-    "mode-desktop": [689, 148, 193, 30],
+    "mode-mirror": [299, 150, 193, 30],
+    "mode-camera": [494, 150, 193, 30],
+    "mode-desktop": [689, 150, 193, 30],
 }
 
 SCENE_START = {
@@ -171,7 +171,7 @@ def recording_script() -> list[dict]:
     return [
         {"t": 0.02, "focus": True},
         {"t": 0.1, "type": "tap", "key": "advanced-toggle"},
-        {"t": 0.35, "type": "tap", "key": "advanced-group-recording"},
+        {"t": 0.35, "type": "tap", "key": "advanced-group-window"},
         {"t": 0.55, "type": "tap", "key": "switch-录制画面"},
         {"t": 1.0, "type": "mark", "name": "state"},
     ]
@@ -288,21 +288,30 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
 
         # The card and session panel are content-sized; only the mirror scenes keep
         # exact heights. Every other mode still has to share the same columns.
-        check_geom("settings-card", x=297, y=232, w=587)
+        check_geom("settings-card", x=297, y=214, w=587)
         check_geom("advanced-toggle", x=317, w=547, h=40)
         if scene in ("compare-dark", "compare-light", "compare-en"):
-            check_geom("settings-card", h=395)
-            check_geom("advanced-toggle", y=567)
-            check_geom("session-panel", x=908, y=76, w=260, h=298)
-            check_geom("session-cta", x=924, y=298, w=228, h=36)
+            check_geom("settings-card", h=401)
+            check_geom("advanced-toggle", y=555)
+            check_geom("session-panel", x=908, y=80, w=260, h=188)
+            check_geom("session-cta", x=924, y=188, w=228, h=36)
         else:
-            check_geom("session-panel", x=908, y=76, w=260)
+            check_geom("session-panel", x=908, y=80, w=260)
 
         common = list(COMMON_TEXTS_EN if english else COMMON_TEXTS_ZH)
+        if scene in ("compare-running", "compare-multi"):
+            # A live session retitles the launch column as the next launch.
+            common = [
+                ("Next launch" if english else "下次启动配置")
+                if t in ("新建会话", "New session")
+                else t
+                for t in common
+            ]
         card_sub = (CARD_SUB_EN if english else CARD_SUB_ZH).get(
             scene, CARD_SUB_MIRROR_EN if english else CARD_SUB_MIRROR_ZH
         )
-        common.append(card_sub)
+        # The mode tab no longer repeats a description line.
+        check("no mode description", card_sub in texts, False)
         for expected in common:
             check(f"text[{expected}]", expected in texts, True)
 
@@ -318,7 +327,7 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
     check("session-settings hint is not stale", mode_note in texts, False)
 
     if scene != "compare-empty":
-        for expected in ("PJA110", "706fc5a1 · USB", "Recent Devices" if english else "最近设备"):
+        for expected in ("PJA110", "USB", "Recent Devices" if english else "最近设备"):
             check(f"connected text[{expected}]", expected in texts, True)
 
     if scene == "compare-empty":
@@ -330,6 +339,7 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
             check(f"empty text[{expected}]", expected in texts, True)
         check("empty connect CTA", "device-connect" in by_key, True)
         check("empty rail row", "no-devices" in by_key, True)
+        check("first-run guide: one sentence + one button", "guide-action" in by_key, True)
         check("empty scene has no history", "192.168.1.42:5555" in texts, False)
         check("empty scene hides the session panel", "session-panel" in by_key, False)
     else:
@@ -367,14 +377,16 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
             scene,
             [
                 {"t": 0.02, "focus": True},
-                {"t": 0.1, "type": "tap", "key": "device-10.0.0.8:5555"},
+                {"t": 0.1, "type": "tap", "key": "running-10.0.0.8:5555"},
                 {"t": 0.8, "type": "mark", "name": "state"},
             ],
         )
+        # The launched parameters now live in the device row's tooltip.
         selected_texts = [
-            el.get("text")
+            value
             for el in selected.get("elements", [])
-            if isinstance(el.get("text"), str)
+            for value in el.values()
+            if isinstance(value, str)
         ]
         check(
             "running session keeps its launched mode",
@@ -400,7 +412,8 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
 
     if scene in ("compare-running", "compare-multi"):
         check("running timer", any("00:12:" in text for text in texts), True)
-        check("running hint", "重新居中" in " ".join(texts), True)
+        check("running quality word", any("画质：" in text for text in texts), True)
+        check("running hint", "Ctrl+Alt+Shift+C" in " ".join(texts), True)
     if scene == "compare-blocked":
         check(
             "blocked install message",
@@ -499,8 +512,13 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
             launch_by_key.get("advanced-toggle", {}).get("expanded"),
             True,
         )
-        check("shortcuts no longer in the drawer", "快捷键" in drawer_texts, False)
+        check("shortcuts no longer in the drawer", "投屏会话" in drawer_texts, False)
         check("drawer close button", "close-settings" in drawer_by_key, True)
+        for fail in containment_failures(drawer_tree, "settings-drawer"):
+            failures.append(f"[drawer] {fail}")
+        narrow_drawer = render(scene, state_script("open-settings"), size="1080x760")
+        for fail in containment_failures(narrow_drawer, "settings-drawer"):
+            failures.append(f"[drawer narrow] {fail}")
 
         about_tree = render(
             scene,
@@ -515,7 +533,21 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
             for el in about_tree.get("elements", [])
             if isinstance(el.get("text"), str)
         ]
-        check("shortcuts moved into About", "快捷键" in about_texts, True)
+        check("About shows only version info", "投屏会话" in about_texts, False)
+        check(
+            "About shows the build date",
+            any("Rust · 20" in text for text in about_texts),
+            True,
+        )
+        sheet_tree = render(scene, state_script("open-shortcuts"))
+        sheet_texts = [
+            el.get("text")
+            for el in sheet_tree.get("elements", [])
+            if isinstance(el.get("text"), str)
+        ]
+        check("session panel opens the shortcuts sheet", "投屏会话" in sheet_texts, True)
+        for fail in containment_failures(sheet_tree, "shortcuts-dialog"):
+            failures.append(f"[shortcuts] {fail}")
         check(
             "About keeps the version line",
             any("ScrcpyGUI v" in text for text in about_texts),
@@ -553,12 +585,8 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
         )
         for group in (
             "picture",
-            "encoding",
             "window",
-            "recording",
-            "audio",
             "device",
-            "app",
             "debug",
         ):
             check(
@@ -597,7 +625,7 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
         ]
         check("debug group opens vsync", "垂直同步" in debug_texts, True)
 
-        recording_tree = render(scene, advanced_script("recording"))
+        recording_tree = render(scene, advanced_script("window"))
         recording_texts = [
             el.get("text")
             for el in recording_tree.get("elements", [])
@@ -605,7 +633,7 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
         ]
         check("recording group owns the record switch", "录制画面" in recording_texts, True)
 
-        record_tree = render(scene, recording_script())
+        record_tree = render(scene, recording_script(), size="1200x1400")
         record_by_key = {
             el.get("key"): el
             for el in record_tree.get("elements", [])
@@ -662,7 +690,113 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
         check("USB page offers a refresh action", "connect-refresh" in connect_keys, True)
         check("USB page hides the IP form", "connect-ip" in connect_keys, False)
 
+    # Overflow guard: inside these roots no element may spill out of its parent,
+    # and fixed-height rows must keep their height (no flex squashing).
+    if scene in ("compare-dark", "compare-camera", "compare-desktop"):
+        probes = [
+            (
+                "advanced",
+                [
+                    {"t": 0.02, "focus": True},
+                    {"t": 0.1, "type": "tap", "key": "advanced-toggle"},
+                    {"t": 0.3, "type": "wheel", "key": "main", "dy": -300},
+                    {"t": 0.5, "type": "tap", "key": "advanced-group-picture"},
+                    {"t": 1.0, "type": "mark", "name": "state"},
+                ],
+                "settings-card",
+            )
+        ]
+        if scene == "compare-dark":
+            probes.append(
+                (
+                    "about",
+                    [
+                        {"t": 0.02, "focus": True},
+                        {"t": 0.1, "type": "tap", "key": "about"},
+                        {"t": 0.8, "type": "mark", "name": "state"},
+                    ],
+                    "about-dialog",
+                )
+            )
+        for name, script, root in probes:
+            # The advanced list squashed only in short windows: probe at the minimum size.
+            probe = render(scene, script, size="1080x760" if name == "advanced" else None)
+            for fail in containment_failures(probe, root):
+                failures.append(f"[{name}] {fail}")
+            checked += 1
+            if name == "advanced":
+                raw = [
+                    e.get("text")
+                    for e in probe.get("elements", [])
+                    if (e.get("text") or "").strip().lower() in ("default", "auto")
+                ]
+                check(f"[{name}] no raw English option values", raw, [])
+                for el in probe.get("elements", []):
+                    key = el.get("key") or ""
+                    rect = el.get("rect") or [0, 0, 0, 0]
+                    if key == "advanced-toggle":
+                        check(f"[{name}] {key}.h", abs(rect[3] - 40) <= TOL, True)
+                    elif key.startswith("advanced-group-"):
+                        check(f"[{name}] {key}.h", abs(rect[3] - 34) <= TOL, True)
+
     return checked, failures
+
+
+def check_overlay_scenes() -> tuple[int, list[str]]:
+    """Standalone scenes: no overflow, no squashed rows, no raw option words."""
+    failures: list[str] = []
+    checked = 0
+    cases = [
+        ("compare-adv-mirror", None, "settings-card"),
+        ("compare-adv-camera", None, "settings-card"),
+        ("compare-adv-desktop", None, "settings-card"),
+        ("compare-narrow", "1080x760", "settings-card"),
+        ("compare-about", None, "about-dialog"),
+        ("compare-shortcuts", None, "shortcuts-dialog"),
+        ("compare-drawer", None, "settings-drawer"),
+    ]
+    for scene, size, root in cases:
+        tree = render(scene, size=size)
+        checked += 1
+        failures += [f"[{scene}] {f}" for f in containment_failures(tree, root)]
+        for el in tree.get("elements", []):
+            key = el.get("key") or ""
+            h = (el.get("rect") or [0, 0, 0, 0])[3]
+            want = 40 if key == "advanced-toggle" else 34 if key.startswith("advanced-group-") else None
+            if want is not None:
+                checked += 1
+                if abs(h - want) > TOL:
+                    failures.append(f"[{scene}] {key}.h squashed to {h}")
+            if (el.get("text") or "").strip().lower() in ("default", "auto"):
+                failures.append(f"[{scene}] raw option text {el.get('text')!r}")
+    return checked, failures
+
+
+def containment_failures(tree: dict, root_key: str) -> list[str]:
+    """Every element under `root_key` must sit inside its parent's rect."""
+    els = tree.get("elements", [])
+    by_path = {e.get("path"): e for e in els if e.get("path")}
+    root = next((e for e in els if e.get("key") == root_key), None)
+    if root is None:
+        return [f"missing element: {root_key}"]
+    prefix = root["path"] + "/"
+    out = []
+    for path, el in by_path.items():
+        if not path.startswith(prefix):
+            continue
+        parent = by_path.get(path.rsplit("/", 1)[0])
+        r, p = el.get("rect"), (parent or {}).get("rect")
+        if not r or not p or r[2] <= 0 or r[3] <= 0:
+            continue
+        if (
+            r[0] < p[0] - 1
+            or r[1] < p[1] - 1
+            or r[0] + r[2] > p[0] + p[2] + 1
+            or r[1] + r[3] > p[1] + p[3] + 1
+        ):
+            label = (el.get("text") or el.get("key") or path)[:30]
+            out.append(f"overflow: {label!r} {r} outside parent {p}")
+    return out[:10]
 
 
 def main() -> int:
@@ -697,6 +831,17 @@ def main() -> int:
                 print("  -", line)
         else:
             print(f"PASS [{scene}] {checked} structural checks")
+
+    if not args.scenes:
+        checked, failures = check_overlay_scenes()
+        total += checked
+        if failures:
+            failed += 1
+            print(f"FAIL [overlay scenes] {len(failures)} of {checked} checks failed:")
+            for line in failures:
+                print("  -", line)
+        else:
+            print(f"PASS [overlay scenes] {checked} structural checks")
 
     if failed:
         print(f"\nFAIL {failed} of {len(scenes)} scene(s)")
