@@ -386,7 +386,7 @@
   "session.newTitle": "Nova sessão",
   "session.newSubtitle": "Escolha um dispositivo e as configurações de imagem, depois inicie.",
   "session.configNote": "Aplica-se a esta inicialização",
-  "session.pictureGroup": "Imagem",
+  "session.pictureGroup": "Básico",
   "session.title": "Esta sessão",
   "session.mode": "Modo",
   "session.picture": "Imagem",
@@ -441,5 +441,6 @@
   "controlPanel.presetScreen": "Igual à tela do PC",
   "session.qualityLow": "Qualidade: baixa",
   "session.qualityMedium": "Qualidade: média",
-  "session.qualityHigh": "Qualidade: alta"
+  "session.qualityHigh": "Qualidade: alta",
+  "settings.behavior": "Comportamento"
 }

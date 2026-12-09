@@ -386,7 +386,7 @@
   "session.newTitle": "New session",
   "session.newSubtitle": "Choose a device and picture settings, then start.",
   "session.configNote": "Applies to this launch",
-  "session.pictureGroup": "Picture",
+  "session.pictureGroup": "Basics",
   "session.title": "This session",
   "session.mode": "Mode",
   "session.picture": "Picture",
@@ -441,5 +441,6 @@
   "controlPanel.presetScreen": "Match PC screen",
   "session.qualityLow": "Quality: low",
   "session.qualityMedium": "Quality: medium",
-  "session.qualityHigh": "Quality: high"
+  "session.qualityHigh": "Quality: high",
+  "settings.behavior": "Behavior"
 }

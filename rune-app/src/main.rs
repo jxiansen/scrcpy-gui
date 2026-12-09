@@ -96,6 +96,11 @@ fn scene_about(s: &mut Ui) {
     s.about_open = true;
 }
 
+fn scene_default(s: &mut Ui) {
+    s.apply_fixture(false, SessionKind::Mirror);
+    s.dev_mode = false;
+}
+
 fn scene_shortcuts(s: &mut Ui) {
     s.apply_fixture(false, SessionKind::Mirror);
     s.shortcuts_open = true;
@@ -234,6 +239,7 @@ fn main() {
             ("compare-adv-camera", scene_adv_camera),
             ("compare-adv-desktop", scene_adv_desktop),
             ("compare-about", scene_about),
+            ("compare-default", scene_default),
             ("compare-shortcuts", scene_shortcuts),
             ("compare-drawer", scene_drawer),
             ("compare-narrow", scene_narrow),

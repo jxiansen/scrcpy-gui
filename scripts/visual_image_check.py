@@ -30,7 +30,7 @@ SCENES = [
     "compare-multi",
     # Overlay / expanded / minimum-size states that regressed before.
     "compare-adv-mirror", "compare-adv-camera", "compare-adv-desktop",
-    "compare-about", "compare-shortcuts", "compare-drawer", "compare-narrow",
+    "compare-about", "compare-default", "compare-shortcuts", "compare-drawer", "compare-narrow",
 ]
 SIZES = {"compare-narrow": "1080x760"}
 

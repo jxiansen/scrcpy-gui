@@ -386,7 +386,7 @@
   "session.newTitle": "Sesi baru",
   "session.newSubtitle": "Pilih perangkat dan pengaturan gambar, lalu mulai.",
   "session.configNote": "Berlaku untuk peluncuran ini",
-  "session.pictureGroup": "Gambar",
+  "session.pictureGroup": "Dasar",
   "session.title": "Sesi ini",
   "session.mode": "Mode",
   "session.picture": "Gambar",
@@ -441,5 +441,6 @@
   "controlPanel.presetScreen": "Sama dengan layar PC",
   "session.qualityLow": "Kualitas: rendah",
   "session.qualityMedium": "Kualitas: sedang",
-  "session.qualityHigh": "Kualitas: tinggi"
+  "session.qualityHigh": "Kualitas: tinggi",
+  "settings.behavior": "Perilaku"
 }

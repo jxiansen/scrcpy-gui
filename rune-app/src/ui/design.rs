@@ -20,6 +20,9 @@ pub const ROW_MD: f32 = 34.0;
 pub const ROW_LG: f32 = 40.0;
 pub const TOPBAR_H: f32 = 48.0;
 pub const ICON_TILE: f32 = 36.0;
+pub const ICON_SM: f32 = 14.0;
+pub const ICON_MD: f32 = 18.0;
+pub const ICON_LG: f32 = 22.0;
 
 /// Page title: 20/600.
 pub fn title() -> TextStyle {

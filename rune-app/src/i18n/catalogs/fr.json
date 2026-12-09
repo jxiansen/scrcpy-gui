@@ -386,7 +386,7 @@
   "session.newTitle": "Nouvelle session",
   "session.newSubtitle": "Choisissez un appareil et les réglages d'image, puis démarrez.",
   "session.configNote": "S'applique à ce lancement",
-  "session.pictureGroup": "Image",
+  "session.pictureGroup": "Essentiel",
   "session.title": "Cette session",
   "session.mode": "Mode",
   "session.picture": "Image",
@@ -441,5 +441,6 @@
   "controlPanel.presetScreen": "Comme l'écran du PC",
   "session.qualityLow": "Qualité : basse",
   "session.qualityMedium": "Qualité : moyenne",
-  "session.qualityHigh": "Qualité : haute"
+  "session.qualityHigh": "Qualité : haute",
+  "settings.behavior": "Comportement"
 }

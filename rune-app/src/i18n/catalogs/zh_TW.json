@@ -386,7 +386,7 @@
   "session.newTitle": "新增工作階段",
   "session.newSubtitle": "選擇裝置與畫面參數，然後開始。",
   "session.configNote": "僅對本次啟動生效",
-  "session.pictureGroup": "畫面",
+  "session.pictureGroup": "基礎",
   "session.title": "本次工作階段",
   "session.mode": "模式",
   "session.picture": "畫面",
@@ -441,5 +441,6 @@
   "controlPanel.presetScreen": "與電腦螢幕一致",
   "session.qualityLow": "畫質：低",
   "session.qualityMedium": "畫質：中",
-  "session.qualityHigh": "畫質：高"
+  "session.qualityHigh": "畫質：高",
+  "settings.behavior": "行為"
 }

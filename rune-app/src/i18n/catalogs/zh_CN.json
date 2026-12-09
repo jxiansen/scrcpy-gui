@@ -386,7 +386,7 @@
   "session.newTitle": "新建会话",
   "session.newSubtitle": "选择设备与画面参数，然后开始。",
   "session.configNote": "仅对本次启动生效",
-  "session.pictureGroup": "画面",
+  "session.pictureGroup": "基础",
   "session.title": "本次会话",
   "session.mode": "模式",
   "session.picture": "画面",
@@ -441,5 +441,6 @@
   "controlPanel.presetScreen": "与电脑屏幕一致",
   "session.qualityLow": "画质：低",
   "session.qualityMedium": "画质：中",
-  "session.qualityHigh": "画质：高"
+  "session.qualityHigh": "画质：高",
+  "settings.behavior": "行为"
 }

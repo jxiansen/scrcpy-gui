@@ -386,7 +386,7 @@
   "session.newTitle": "جلسة جديدة",
   "session.newSubtitle": "اختر جهازًا وإعدادات الصورة، ثم ابدأ.",
   "session.configNote": "ينطبق على هذا التشغيل",
-  "session.pictureGroup": "الصورة",
+  "session.pictureGroup": "الأساسيات",
   "session.title": "هذه الجلسة",
   "session.mode": "الوضع",
   "session.picture": "الصورة",
@@ -441,5 +441,6 @@
   "controlPanel.presetScreen": "مطابق لشاشة الحاسوب",
   "session.qualityLow": "الجودة: منخفضة",
   "session.qualityMedium": "الجودة: متوسطة",
-  "session.qualityHigh": "الجودة: عالية"
+  "session.qualityHigh": "الجودة: عالية",
+  "settings.behavior": "السلوك"
 }

@@ -384,6 +384,7 @@ fn select_panel(
         .cloned()
         .unwrap_or_else(|| current.to_string());
     let open = s.open_select.as_deref() == Some(key);
+    let mut inline_panel: Option<El> = None;
 
     if open {
         // Below the panel in stacking order, transparent so it never hides the
@@ -395,72 +396,61 @@ fn select_panel(
                 .a11y_hidden()
                 .on_press(|s: &mut Ui| s.open_select = None),
         );
+        // Same width as its trigger: pinned inside the field below the trigger.
         let mut panel = col()
             .key(format!("{key}-options"))
-            .w(220.0)
-            .fill(k.c.layer_02)
-            .border(1.0, k.c.border_muted)
-            .radius(6.0)
-            .padding(design::SP_XS)
-            .gap(design::SP_HAIR)
+            // Mounted before its trigger so it lifts above later rows; w_full
+            // resolves against the field column, i.e. the trigger's width.
+            .w_full()
             .anchored(
                 format!("{key}-trigger"),
                 rune::Side::Bottom,
                 rune::Align::Start,
-                4.0,
-            );
+                design::SP_XS,
+            )
+            .fill(k.c.layer_02)
+            .border(1.0, k.c.border_muted)
+            .radius(k.radius.sm)
+            .padding(design::SP_XS)
+            .gap(design::SP_HAIR);
         for (i, option) in labels.iter().enumerate() {
             let value = raw[i].clone();
             let chosen = current == value.as_str();
             panel = panel.child(
-                Button::new(option.clone())
-                    .variant(if chosen {
-                        ButtonVariant::Contrast
-                    } else {
-                        ButtonVariant::Ghost
-                    })
-                    .control_size(ControlSize::Small)
-                    .on_press(move |s: &mut Ui| {
-                        apply_choice(s, key, &value);
-                        s.open_select = None;
-                    })
-                    .build(k),
+                action_button(
+                    option.clone(),
+                    if chosen { Tone::Primary } else { Tone::Quiet },
+                    Size::Compact,
+                )
+                .on_press(move |s: &mut Ui| {
+                    apply_choice(s, key, &value);
+                    s.open_select = None;
+                })
+                .build(k)
+                .w_full(),
             );
         }
-        layer.push(panel);
+        inline_panel = Some(k.elevate(panel, &k.elevation.overlay));
     }
 
-    let trigger = row()
-        .key(format!("{key}-trigger"))
-        .w_full()
-        .h(design::ROW_MD)
-        .px(design::SP_MD)
-        .gap(design::SP_SM)
-        .center_y()
-        .radius(k.radius.sm)
-        .fill(k.c.bg_button_neutral)
-        .border(1.0, k.c.border_base)
-        .focusable(true)
-        .role("combobox")
-        .label(label)
-        .expanded(open)
-        .on_press(move |s: &mut Ui| {
+    let trigger = select_trigger(
+        k,
+        format!("{key}-trigger"),
+        label,
+        current_label,
+        open,
+        move |s: &mut Ui| {
             s.open_select = if s.open_select.as_deref() == Some(key) {
                 None
             } else {
                 Some(key.into())
             };
-        })
-        .child(
-            text(current_label)
-                .font(k.ty.ui)
-                .color(k.c.text_base)
-                .grow(1.0)
-                .truncate(),
-        )
-        .child(rune::icon(k.glyph.chevron_down, 14.0).color(k.c.icon_faint));
-    k.interactive(trigger)
-        .focus_ring(2.0, 1.0, k.c.border_focus)
+        },
+    );
+    col()
+        .w_full()
+        .children(inline_panel.into_iter().collect::<Vec<_>>())
+        .child(trigger)
 }
 
 fn select_control(
@@ -496,8 +486,9 @@ fn field(label: &str, control: El, k: &Kit) -> El {
         .child(control)
 }
 
+/// Two equal columns; an odd last field keeps half width.
 fn cell(content: El) -> El {
-    col().grow(1.0).min_w(240.0).child(content)
+    col().w_frac(0.48).min_w(0.0).child(content)
 }
 
 fn grid(fields: Vec<El>) -> El {
@@ -526,12 +517,122 @@ fn switch_row(k: &Kit, label: &str, on: bool, f: impl Fn(&mut Ui) + 'static) -> 
         )
         .child(
             Switch::new(on)
+                .control_size(ControlSize::Small)
                 .label(label)
                 .hide_label()
                 .on_toggle(f)
                 .build(k)
                 .key(format!("switch-{label}")),
         )
+}
+
+/// Button roles. Pages pick a role; the tone and size live here only.
+#[derive(Clone, Copy)]
+enum Tone {
+    Primary,
+    Secondary,
+    Quiet,
+    Muted,
+    Danger,
+    Busy,
+}
+
+#[derive(Clone, Copy)]
+enum Size {
+    /// The one main action of a screen.
+    Hero,
+    /// Dialog footers.
+    Dialog,
+    Regular,
+    /// Inline, inside rows and panels.
+    Compact,
+    /// Keep rune-kit's default size.
+    Auto,
+}
+
+/// ActionButton: the only place a `Button` is created.
+fn action_button(label: impl Into<String>, tone: Tone, size: Size) -> Button {
+    let variant = match tone {
+        Tone::Primary => ButtonVariant::Contrast,
+        Tone::Secondary => ButtonVariant::Outline,
+        Tone::Quiet => ButtonVariant::Ghost,
+        Tone::Muted => ButtonVariant::GhostMuted,
+        Tone::Danger => ButtonVariant::Danger,
+        Tone::Busy => ButtonVariant::Loading,
+    };
+    let b = Button::new(label).variant(variant);
+    match size {
+        Size::Hero => b.control_size(ControlSize::ExtraLarge),
+        Size::Dialog => b.control_size(ControlSize::Large),
+        Size::Regular => b.control_size(ControlSize::Regular),
+        Size::Compact => b.control_size(ControlSize::Small),
+        Size::Auto => b,
+    }
+}
+
+/// FormSlider: full-width, label hidden (the field row shows it).
+fn slider_control(
+    k: &Kit,
+    key: &str,
+    value: f32,
+    range: std::ops::RangeInclusive<f32>,
+    step: f32,
+    label: &str,
+    on_change: impl Fn(&mut Ui, f32, bool) + 'static,
+) -> El {
+    Slider::new(key, value)
+        .range(range)
+        .step(step)
+        .label(label)
+        .hide_label()
+        .fill()
+        .on_change(on_change)
+        .build(k)
+}
+
+/// IconButton: quiet glyph buttons in toolbars and headers.
+fn icon_action(icon: &'static rune::Icon, size: Size) -> IconButton {
+    let b = IconButton::new(icon).variant(IconButtonVariant::GhostMuted);
+    match size {
+        Size::Compact => b.control_size(ControlSize::Small),
+        _ => b.control_size(ControlSize::Regular),
+    }
+}
+
+/// FormSelect trigger: the one bordered combobox box with a chevron.
+fn select_trigger(
+    k: &Kit,
+    key: String,
+    label: &str,
+    value: String,
+    open: bool,
+    on_press: impl Fn(&mut Ui) + 'static,
+) -> El {
+    let trigger = row()
+        .key(key)
+        .w_full()
+        .h(design::ROW_MD)
+        .px(design::SP_MD)
+        .gap(design::SP_SM)
+        .center_y()
+        .radius(k.radius.sm)
+        .fill(k.c.bg_button_neutral)
+        .border(1.0, k.c.border_base)
+        .focusable(true)
+        .role("combobox")
+        .label(label)
+        .expanded(open)
+        .on_press(on_press)
+        .child(
+            text(value)
+                .font(k.ty.ui)
+                .color(k.c.text_base)
+                .grow(1.0)
+                .truncate(),
+        )
+        .child(rune::icon(k.glyph.chevron_down, design::ICON_SM).color(k.c.icon_faint));
+    k.interactive(trigger)
+        .focus_ring(2.0, 1.0, k.c.border_focus)
 }
 
 fn labeled_slider(k: &Kit, label: &str, value: String, slider: El) -> El {
@@ -558,9 +659,6 @@ fn labeled_slider(k: &Kit, label: &str, value: String, slider: El) -> El {
 /// The new select trigger fills its field, so the value is no longer used;
 /// kept for the call sites while the old fixed-width layout is phased out.
 const SELECT_W: f32 = 0.0;
-/// A slider has to fit a half-width field in the 588 pt config column
-/// (264 pt minus the label), so 240 replaces the old 300.
-const SLIDER_W: f32 = 240.0;
 
 fn folder_button(
     _s: &Ui,
@@ -569,9 +667,7 @@ fn folder_button(
     apply: impl Fn(&mut Ui, std::path::PathBuf) + Clone + 'static,
 ) -> El {
     let title = label.to_string();
-    Button::new(label)
-        .variant(ButtonVariant::Outline)
-        .control_size(ControlSize::Small)
+    action_button(label, Tone::Secondary, Size::Compact)
         .on_press_tx(move |_ui: &mut Ui, tx: &mut rune::Tx| {
             let opts = rune::FileDialogOptions {
                 title: title.clone(),
@@ -618,23 +714,26 @@ fn background_color(s: &Ui, k: &Kit, tr: &dyn Fn(&str) -> &'static str) -> El {
                 .grow(1.0),
         )
         .child(
-            Button::new(tr("controlPanel.backgroundColorNone"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
-                .disabled(value.is_empty())
-                .on_press(|s: &mut Ui| {
-                    s.config.background_color = None;
-                    s.background_color.replace_text("");
-                    s.save_config();
-                })
-                .build(k),
+            action_button(
+                tr("controlPanel.backgroundColorNone"),
+                Tone::Quiet,
+                Size::Compact,
+            )
+            .disabled(value.is_empty())
+            .on_press(|s: &mut Ui| {
+                s.config.background_color = None;
+                s.background_color.replace_text("");
+                s.save_config();
+            })
+            .build(k),
         )
 }
 
+/// Group heading: one level above field labels (ui_medium, base colour).
 fn section_heading(k: &Kit, title: &str) -> El {
     text(title.to_string())
-        .font(k.ty.small_medium.tracking(0.4))
-        .color(k.c.text_muted)
+        .font(k.ty.ui_medium)
+        .color(k.c.text_base)
 }
 
 fn select_field(
@@ -654,21 +753,22 @@ fn select_field(
 }
 
 fn bitrate_field(s: &Ui, k: &Kit) -> El {
-    let slider = Slider::new("bitrate", s.config.bitrate.unwrap_or(8) as f32)
-        .range(1.0..=50.0)
-        .step(1.0)
-        .label(tr(s, "controlPanel.bitrate"))
-        .hide_label()
-        .width(SLIDER_W)
-        .on_change(|s: &mut Ui, v, done| {
+    let slider = slider_control(
+        k,
+        "bitrate",
+        s.config.bitrate.unwrap_or(8) as f32,
+        1.0..=50.0,
+        1.0,
+        tr(s, "controlPanel.bitrate"),
+        |s: &mut Ui, v, done| {
             s.config.bitrate = Some(v.round() as u32);
             // Only the release writes prefs; a drag would otherwise persist
             // every intermediate value.
             if done {
                 s.save_config();
             }
-        })
-        .build(k);
+        },
+    );
     labeled_slider(
         k,
         tr(s, "controlPanel.bitrate"),
@@ -680,20 +780,21 @@ fn bitrate_field(s: &Ui, k: &Kit) -> El {
 /// `--time-limit` in whole minutes; 0 = no limit. Stored in seconds.
 fn record_time_limit_field(s: &Ui, k: &Kit) -> El {
     let minutes = (s.config.record_time_limit.unwrap_or(0) as f32) / 60.0;
-    let slider = Slider::new("record_time_limit", minutes)
-        .range(0.0..=120.0)
-        .step(1.0)
-        .label(tr(s, "sessionBehavior.recordTimeLimit"))
-        .hide_label()
-        .width(SLIDER_W)
-        .on_change(|s: &mut Ui, v, done| {
+    let slider = slider_control(
+        k,
+        "record_time_limit",
+        minutes,
+        0.0..=120.0,
+        1.0,
+        tr(s, "sessionBehavior.recordTimeLimit"),
+        |s: &mut Ui, v, done| {
             let seconds = (v.round() as u32).saturating_mul(60);
             s.config.record_time_limit = (seconds > 0).then_some(seconds);
             if done {
                 s.save_config();
             }
-        })
-        .build(k);
+        },
+    );
     let value_text = if minutes <= 0.0 {
         tr(s, "sessionBehavior.recordTimeLimitOff").to_string()
     } else {
@@ -709,20 +810,21 @@ fn record_time_limit_field(s: &Ui, k: &Kit) -> El {
 
 fn audio_buffer_field(s: &Ui, k: &Kit) -> El {
     let value = s.config.audio_buffer.unwrap_or(0) as f32;
-    let slider = Slider::new("audio_buffer", value)
-        .range(0.0..=500.0)
-        .step(8.0)
-        .label(tr(s, "sessionBehavior.audioBuffer"))
-        .hide_label()
-        .width(SLIDER_W)
-        .on_change(|s: &mut Ui, v, done| {
+    let slider = slider_control(
+        k,
+        "audio_buffer",
+        value,
+        0.0..=500.0,
+        8.0,
+        tr(s, "sessionBehavior.audioBuffer"),
+        |s: &mut Ui, v, done| {
             let milliseconds = v.round() as u32;
             s.config.audio_buffer = (milliseconds > 0).then_some(milliseconds);
             if done {
                 s.save_config();
             }
-        })
-        .build(k);
+        },
+    );
     let value_text = if value <= 0.0 {
         tr(s, "sessionBehavior.audioBufferDefault").to_string()
     } else {
@@ -733,20 +835,21 @@ fn audio_buffer_field(s: &Ui, k: &Kit) -> El {
 
 fn screen_off_timeout_field(s: &Ui, k: &Kit) -> El {
     let value = s.config.screen_off_timeout.unwrap_or(0) as f32;
-    let slider = Slider::new("screen_off_timeout", value)
-        .range(0.0..=3600.0)
-        .step(30.0)
-        .label(tr(s, "sessionBehavior.screenOffTimeout"))
-        .hide_label()
-        .width(SLIDER_W)
-        .on_change(|s: &mut Ui, v, done| {
+    let slider = slider_control(
+        k,
+        "screen_off_timeout",
+        value,
+        0.0..=3600.0,
+        30.0,
+        tr(s, "sessionBehavior.screenOffTimeout"),
+        |s: &mut Ui, v, done| {
             let seconds = v.round() as u32;
             s.config.screen_off_timeout = (seconds > 0).then_some(seconds);
             if done {
                 s.save_config();
             }
-        })
-        .build(k);
+        },
+    );
     let value_text = if value <= 0.0 {
         tr(s, "sessionBehavior.screenOffTimeoutDefault").to_string()
     } else {
@@ -787,19 +890,20 @@ fn start_app_picker(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
 
 fn zoom_field(s: &Ui, k: &Kit) -> El {
     let value = s.config.camera_zoom.unwrap_or(1.0);
-    let slider = Slider::new("zoom", value)
-        .range(1.0..=5.0)
-        .step(0.1)
-        .label(tr(s, "controlPanel.cameraZoom"))
-        .hide_label()
-        .width(SLIDER_W)
-        .on_change(|s: &mut Ui, v, done| {
+    let slider = slider_control(
+        k,
+        "zoom",
+        value,
+        1.0..=5.0,
+        0.1,
+        tr(s, "controlPanel.cameraZoom"),
+        |s: &mut Ui, v, done| {
             s.config.camera_zoom = Some(v);
             if done {
                 s.save_config();
             }
-        })
-        .build(k);
+        },
+    );
     labeled_slider(
         k,
         tr(s, "controlPanel.cameraZoom"),
@@ -818,13 +922,14 @@ fn dimension_slider(
     unit: &'static str,
     set: fn(&mut Ui, u32),
 ) -> El {
-    let slider = Slider::new(key, value as f32)
-        .range(range)
-        .step(8.0)
-        .label(tr(s, label))
-        .hide_label()
-        .width(SLIDER_W)
-        .on_change(move |s: &mut Ui, v, done| {
+    let slider = slider_control(
+        k,
+        key,
+        value as f32,
+        range,
+        8.0,
+        tr(s, label),
+        move |s: &mut Ui, v, done| {
             // Encoders want sizes aligned to 8 px.
             let v = if unit == " px" {
                 (v / 8.0).round() * 8.0
@@ -835,8 +940,8 @@ fn dimension_slider(
             if done {
                 s.save_config();
             }
-        })
-        .build(k);
+        },
+    );
     labeled_slider(k, tr(s, label), format!("{value}{unit}"), slider)
 }
 
@@ -1405,6 +1510,7 @@ fn advanced_toggle(s: &Ui, k: &Kit) -> El {
     let toggle = row()
         .key("advanced-toggle")
         .w_full()
+        .mt(design::SP_MD)
         .h(design::ROW_LG)
         .min_h(design::ROW_LG)
         .shrink_by(0.0)
@@ -1426,19 +1532,13 @@ fn advanced_toggle(s: &Ui, k: &Kit) -> El {
                 s.refresh_apps();
             }
         })
-        .child(rune::icon(&icons::SLIDERS, 14.0).color(k.c.icon_muted))
+        .child(rune::icon(&icons::SLIDERS, design::ICON_SM).color(k.c.icon_muted))
         .child(
             text(tr(s, "advanced.title"))
                 .font(k.ty.ui_medium)
                 .color(k.c.text_base),
         )
-        .child(
-            text(tr(s, "advanced.hint"))
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .grow(1.0)
-                .truncate(),
-        )
+        .child(row().grow(1.0))
         .child(
             rune::icon(
                 if s.advanced_open {
@@ -1476,8 +1576,8 @@ fn advanced_group_section(k: &Kit, key: &'static str, title: &str, content: El, 
         })
         .child(
             text(title.to_string())
-                .font(k.ty.small_medium)
-                .color(k.c.text_muted),
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base),
         )
         .child(row().grow(1.0))
         .child(
@@ -1996,16 +2096,7 @@ fn input_switches(s: &Ui, k: &Kit) -> El {
 }
 
 fn settings_card(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
-    let header = row()
-        .w_full()
-        .center_y()
-        .justify_between()
-        .child(
-            text(tr(s, "controlPanel.engineConfiguration"))
-                .font(k.ty.body_medium)
-                .color(k.c.text_base),
-        )
-        .child(row());
+    // The page title already names this column; the card has no title of its own.
     let groups = col()
         .w_full()
         .gap(design::SP_2XL)
@@ -2019,7 +2110,7 @@ fn settings_card(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(
             col()
                 .w_full()
-                .gap(design::SP_XS)
+                .gap(design::SP_SM)
                 .child(section_heading(k, tr(s, "settings.inputGroup")))
                 .child(input_switches(s, k)),
         );
@@ -2038,14 +2129,7 @@ fn settings_card(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
         .opacity(if blocked { 0.5 } else { 1.0 })
         .instant_changes()
         .mt(design::SP_LG)
-        .child(header)
-        .child(
-            col()
-                .w_full()
-                .mt(design::SP_XL)
-                .gap(design::SP_XL)
-                .child(body),
-        )
+        .child(col().w_full().gap(design::SP_XL).child(body))
 }
 
 fn page_header(s: &Ui, k: &Kit) -> El {
@@ -2119,7 +2203,7 @@ fn mode_row(s: &Ui, k: &Kit) -> El {
                     .grow(1.0)
                     .center()
                     .gap(design::SP_SM)
-                    .child(rune::icon(icon, 14.0).color(if selected {
+                    .child(rune::icon(icon, design::ICON_SM).color(if selected {
                         k.c.icon_base
                     } else {
                         k.c.icon_muted
@@ -2202,18 +2286,14 @@ fn session_mode_label(s: &Ui, mode: SessionKind) -> &'static str {
 
 fn session_picture(s: &Ui, mode: SessionKind, config: &ScrcpyConfig) -> String {
     match mode {
+        // "60 帧" for a number, plain "自动" otherwise.
         SessionKind::Mirror => format!(
-            "{} · {} {}",
+            "{} · {}",
             display_option(&s.locale, "res", config.res.as_deref().unwrap_or("0")),
-            display_option(
-                &s.locale,
-                "fps",
-                &config
-                    .fps
-                    .map(|v| v.to_string())
-                    .unwrap_or_else(|| "Auto".into()),
-            ),
-            tr(s, "session.fpsUnit"),
+            match config.fps {
+                Some(v) => format!("{v} {}", tr(s, "session.fpsUnit")),
+                None => display_option(&s.locale, "fps", "Auto"),
+            },
         ),
         SessionKind::Camera => format!(
             "{} · {}",
@@ -2273,11 +2353,11 @@ fn check_row(k: &Kit, label: String, ok: bool) -> El {
         .center_y()
         // Shape as well as colour carries the state.
         .child(
-            rune::icon(if ok { k.glyph.check } else { k.glyph.circle_x }, 12.0).color(if ok {
-                k.c.success.fg
-            } else {
-                k.c.warning.fg
-            }),
+            rune::icon(
+                if ok { k.glyph.check } else { k.glyph.circle_x },
+                design::ICON_SM,
+            )
+            .color(if ok { k.c.success.fg } else { k.c.warning.fg }),
         )
         .child(
             text(label)
@@ -2328,10 +2408,8 @@ fn session_device_row(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
         .radius(6.0)
         .fill(k.c.layer_03)
         .center()
-        .child(rune::icon(&icons::PHONE, 15.0).color(k.c.icon_base));
-    let trigger = IconButton::new(&icons::MORE)
-        .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Regular)
+        .child(rune::icon(&icons::PHONE, design::ICON_SM).color(k.c.icon_base));
+    let trigger = icon_action(&icons::MORE, Size::Regular)
         .label(tr(s, "session.deviceMenu"))
         .on_press(|s: &mut Ui| {
             s.device_menu_open = true;
@@ -2401,7 +2479,7 @@ fn session_panel(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
                         .mt(design::SP_LG)
                         .fill(k.c.layer_03)
                         .center()
-                        .child(rune::icon(&icons::PHONE, 18.0).color(k.c.icon_muted)),
+                        .child(rune::icon(&icons::PHONE, design::ICON_MD).color(k.c.icon_muted)),
                 )
                 .child(
                     text(tr(s, "ui.noDevice"))
@@ -2418,9 +2496,7 @@ fn session_panel(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
                 )
                 .child(connect_steps(s, k))
                 .child(
-                    Button::new(tr(s, "sidebar.connect"))
-                        .variant(ButtonVariant::Contrast)
-                        .control_size(ControlSize::ExtraLarge)
+                    action_button(tr(s, "sidebar.connect"), Tone::Primary, Size::Hero)
                         .on_press(|s: &mut Ui| s.connect_open = true)
                         .build(k)
                         .w_full()
@@ -2428,9 +2504,7 @@ fn session_panel(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
                         .key("session-cta"),
                 )
                 .child(
-                    Button::new(tr(s, "sidebar.refresh"))
-                        .variant(ButtonVariant::Outline)
-                        .control_size(ControlSize::Regular)
+                    action_button(tr(s, "sidebar.refresh"), Tone::Secondary, Size::Regular)
                         .on_press(|s: &mut Ui| s.refresh_devices())
                         .build(k)
                         .w_full()
@@ -2462,9 +2536,7 @@ fn session_panel(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
                         .wrap(),
                 )
                 .child(
-                    Button::new(tr(s, "session.downloading"))
-                        .variant(ButtonVariant::Loading)
-                        .control_size(ControlSize::ExtraLarge)
+                    action_button(tr(s, "session.downloading"), Tone::Busy, Size::Hero)
                         .build(k)
                         .w_full()
                         .mt(design::SP_LG)
@@ -2481,7 +2553,7 @@ fn session_panel(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
                         .fill(k.c.warning.bg)
                         .border(0.5, k.c.warning.border)
                         .center()
-                        .child(rune::icon(k.glyph.circle_x, 18.0).color(k.c.warning.fg)),
+                        .child(rune::icon(k.glyph.circle_x, design::ICON_MD).color(k.c.warning.fg)),
                 )
                 .child(
                     text(tr(s, "session.noCoreTitle"))
@@ -2497,9 +2569,7 @@ fn session_panel(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
                         .wrap(),
                 )
                 .child(
-                    Button::new(tr(s, "header.installCore"))
-                        .variant(ButtonVariant::Contrast)
-                        .control_size(ControlSize::ExtraLarge)
+                    action_button(tr(s, "header.installCore"), Tone::Primary, Size::Hero)
                         .on_press(|s: &mut Ui| s.download_scrcpy())
                         .build(k)
                         .w_full()
@@ -2573,18 +2643,14 @@ fn session_panel(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
                 )))
                 .child(el().h(16.0))
                 .child(
-                    Button::new(tr(s, "controlPanel.stopSession"))
-                        .variant(ButtonVariant::Danger)
-                        .control_size(ControlSize::ExtraLarge)
+                    action_button(tr(s, "controlPanel.stopSession"), Tone::Danger, Size::Hero)
                         .on_press(move |s: &mut Ui| s.stop_session(&device))
                         .build(k)
                         .w_full()
                         .key("session-cta"),
                 )
                 .child(
-                    Button::new(tr(s, "session.recenter"))
-                        .variant(ButtonVariant::Outline)
-                        .control_size(ControlSize::Large)
+                    action_button(tr(s, "session.recenter"), Tone::Secondary, Size::Regular)
                         .on_press(move |s: &mut Ui| {
                             let _ = commands::recenter_scrcpy_window(
                                 s.state.clone(),
@@ -2596,14 +2662,7 @@ fn session_panel(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
                         .mt(design::SP_SM)
                         .key("session-recenter"),
                 )
-                .child(shortcuts_button(s, k))
-                .child(
-                    text(tr(s, "session.shortcutRecenter"))
-                        .font(k.ty.small)
-                        .color(k.c.text_muted)
-                        .mt(design::SP_MD)
-                        .wrap(),
-                );
+                .child(shortcuts_button(s, k));
         }
         SessionState::Ready => {
             let label = match s.tab {
@@ -2621,9 +2680,7 @@ fn session_panel(s: &Ui, k: &Kit, layer: &mut Vec<El>) -> El {
             panel = panel
                 .child(el().h(16.0))
                 .child(
-                    Button::new(label)
-                        .variant(ButtonVariant::Contrast)
-                        .control_size(ControlSize::ExtraLarge)
+                    action_button(label, Tone::Primary, Size::Hero)
                         .on_press(|s: &mut Ui| s.start_session())
                         .build(k)
                         .w_full()
@@ -2645,9 +2702,10 @@ fn hms(duration: std::time::Duration) -> String {
     )
 }
 
-/// One sentence and one button for each first-run blocker.
-fn first_run_guide(s: &Ui, k: &Kit) -> Option<El> {
-    let (key, body, button, action): (&str, &str, &str, fn(&mut Ui)) =
+/// The empty state says one thing: what blocks mirroring, and the one action
+/// that fixes it, with refresh as the only secondary.
+fn empty_main(s: &Ui, k: &Kit) -> El {
+    let (guide_key, body, primary, action): (&str, &str, &str, fn(&mut Ui)) =
         if s.scrcpy_ok == Some(false) && !s.download.active {
             (
                 "guide-core",
@@ -2659,74 +2717,33 @@ fn first_run_guide(s: &Ui, k: &Kit) -> Option<El> {
             (
                 "guide-authorize",
                 tr(s, "guide.authorizeBody"),
-                tr(s, "sidebar.refresh"),
-                |s| s.refresh_devices(),
+                tr(s, "sidebar.wirelessConnect"),
+                |s| s.connect_open = true,
             )
         } else {
             (
                 "guide-debugging",
                 tr(s, "guide.debuggingBody"),
-                tr(s, "sidebar.refresh"),
-                |s| s.refresh_devices(),
+                tr(s, "sidebar.wirelessConnect"),
+                |s| s.connect_open = true,
             )
         };
-    Some(
-        col()
-            .key(key)
-            .w_full()
-            .gap(design::SP_MD)
-            .mt(design::SP_XL)
-            .child(text(body).font(k.ty.ui).color(k.c.text_base).wrap())
-            .child(
-                Button::new(button)
-                    .variant(ButtonVariant::Contrast)
-                    .control_size(ControlSize::Large)
-                    .on_press(move |s: &mut Ui| action(s))
-                    .build(k)
-                    .key("guide-action"),
-            ),
-    )
-}
-
-fn empty_main(s: &Ui, k: &Kit) -> El {
-    let steps = [
-        ("01", "session.stepUsb"),
-        ("02", "session.stepPlug"),
-        ("03", "session.stepAuthorize"),
-    ];
-    let mut step_cells = Vec::new();
-    for (number, key) in steps {
-        step_cells.push(
-            col()
-                .grow(1.0)
-                .min_w(180.0)
-                .gap(design::SP_XS)
-                .child(text(number).font(k.ty.small_medium).color(k.c.text_accent))
-                .child(text(tr(s, key)).font(k.ty.ui).color(k.c.text_base).wrap()),
-        );
-    }
     let mut strip = design::card(k)
         .key("empty-main")
-        .max_w(720.0)
+        .self_center()
+        .max_w(560.0)
         .child(
             text(tr(s, "session.connectTitle"))
                 .font(design::title())
                 .color(k.c.text_base),
         )
         .child(
-            text(tr(s, "session.connectBody"))
+            text(body)
                 .font(k.ty.ui)
                 .color(k.c.text_muted)
-                .mt(design::SP_XS)
-                .wrap(),
-        )
-        .child(
-            row()
-                .w_full()
-                .flex_wrap()
-                .gap(design::SP_XL)
-                .mt(design::SP_2XL)
-                .children(step_cells),
+                .mt(design::SP_SM)
+                .wrap()
+                .key(guide_key),
         )
         .child(
             row()
@@ -2734,19 +2751,16 @@ fn empty_main(s: &Ui, k: &Kit) -> El {
                 .gap(design::SP_SM)
                 .mt(design::SP_2XL)
                 .child(
-                    Button::new(tr(s, "sidebar.wirelessConnect"))
-                        .variant(ButtonVariant::Contrast)
-                        .control_size(ControlSize::ExtraLarge)
-                        .on_press(|s: &mut Ui| s.connect_open = true)
+                    action_button(primary, Tone::Primary, Size::Dialog)
+                        .on_press(move |s: &mut Ui| action(s))
                         .build(k)
-                        .key("device-connect"),
+                        .key("guide-action"),
                 )
                 .child(
-                    Button::new(tr(s, "sidebar.refresh"))
-                        .variant(ButtonVariant::Outline)
-                        .control_size(ControlSize::ExtraLarge)
+                    action_button(tr(s, "sidebar.refresh"), Tone::Secondary, Size::Dialog)
                         .on_press(|s: &mut Ui| s.refresh_devices())
-                        .build(k),
+                        .build(k)
+                        .key("device-connect"),
                 ),
         );
     if s.download.active {
@@ -2757,31 +2771,6 @@ fn empty_main(s: &Ui, k: &Kit) -> El {
                 .build(k)
                 .mt(design::SP_XL),
         );
-    } else if s.scrcpy_ok == Some(false) {
-        strip = strip.child(
-            row()
-                .w_full()
-                .gap(design::SP_SM)
-                .center_y()
-                .mt(design::SP_XL)
-                .child(rune::icon(k.glyph.circle_x, 14.0).color(k.c.warning.fg))
-                .child(
-                    text(tr(s, "session.missingCoreLink"))
-                        .font(k.ty.small)
-                        .color(k.c.warning.fg)
-                        .grow(1.0),
-                )
-                .child(
-                    Button::new(tr(s, "header.installCore"))
-                        .variant(ButtonVariant::Outline)
-                        .control_size(ControlSize::Small)
-                        .on_press(|s: &mut Ui| s.download_scrcpy())
-                        .build(k),
-                ),
-        );
-    }
-    if let Some(guide) = first_run_guide(s, k) {
-        strip = strip.child(guide);
     }
     strip
 }
@@ -2816,7 +2805,7 @@ fn console_strip(s: &Ui, k: &Kit) -> El {
         .focusable(true)
         .role("button")
         .on_press(|s: &mut Ui| s.console_open = !s.console_open)
-        .child(rune::icon(&glyphs::FILE_CODE, 14.0).color(k.c.icon_muted))
+        .child(rune::icon(&glyphs::FILE_CODE, design::ICON_SM).color(k.c.icon_muted))
         .child(
             text(tr(s, "logPanel.log"))
                 .font(k.ty.small_medium)
@@ -2889,17 +2878,13 @@ fn console_strip(s: &Ui, k: &Kit) -> El {
                         .key("console-copy"),
                     )
                     .child(
-                        Button::new(tr(s, "logPanel.report"))
-                            .variant(ButtonVariant::GhostMuted)
-                            .control_size(ControlSize::Small)
+                        action_button(tr(s, "logPanel.report"), Tone::Muted, Size::Compact)
                             .on_press(|s: &mut Ui| s.export_report())
                             .build(k)
                             .key("console-export"),
                     )
                     .child(
-                        Button::new(tr(s, "logPanel.clear"))
-                            .variant(ButtonVariant::GhostMuted)
-                            .control_size(ControlSize::Small)
+                        action_button(tr(s, "logPanel.clear"), Tone::Muted, Size::Compact)
                             .on_press(|s: &mut Ui| s.logs.clear())
                             .build(k)
                             .key("console-clear"),
@@ -3032,11 +3017,9 @@ fn topbar(s: &Ui, k: &Kit, insets: rune::ChromeInsets) -> El {
     let brand = row()
         .gap(design::SP_SM)
         .center_y()
-        .child(rune::icon(&icons::BRAND, 22.0))
+        .child(rune::icon(&icons::BRAND, design::ICON_LG))
         .child(text("ScrcpyGUI").font(k.ty.ui_medium).color(k.c.text_base));
-    let settings = IconButton::new(&icons::GEAR)
-        .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Regular)
+    let settings = icon_action(&icons::GEAR, Size::Regular)
         .label(tr(s, "settings.title"))
         .on_press(|s: &mut Ui| {
             s.settings_open = !s.settings_open;
@@ -3067,13 +3050,15 @@ fn topbar(s: &Ui, k: &Kit, insets: rune::ChromeInsets) -> El {
                 .child(row().grow(1.0))
                 .child(status_row)
                 .children(s.update.as_ref().map(|info| {
-                    Button::new(tv(
-                        &s.locale,
-                        "alerts.updateNotice",
-                        &[("latest", &info.latest)],
-                    ))
-                    .variant(ButtonVariant::Ghost)
-                    .control_size(ControlSize::Small)
+                    action_button(
+                        tv(
+                            &s.locale,
+                            "alerts.updateNotice",
+                            &[("latest", &info.latest)],
+                        ),
+                        Tone::Quiet,
+                        Size::Compact,
+                    )
                     .on_press(|s: &mut Ui| s.update_dialog_open = true)
                     .build(k)
                     .key("update-notice")
@@ -3084,17 +3069,13 @@ fn topbar(s: &Ui, k: &Kit, insets: rune::ChromeInsets) -> El {
 }
 
 fn rail(s: &Ui, k: &Kit) -> El {
-    let refresh = IconButton::new(&icons::ROTATE)
-        .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
+    let refresh = icon_action(&icons::ROTATE, Size::Compact)
         .label(tr(s, "sidebar.refresh"))
         .disabled(s.is_refreshing)
         .on_press(|s: &mut Ui| s.refresh_devices())
         .build(k)
         .key("refresh-devices");
-    let add = IconButton::new(&icons::PLUS)
-        .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
+    let add = icon_action(&icons::PLUS, Size::Compact)
         .label(tr(s, "sidebar.wirelessConnect"))
         .on_press(|s: &mut Ui| s.connect_open = true)
         .build(k)
@@ -3106,9 +3087,7 @@ fn rail(s: &Ui, k: &Kit) -> El {
             .build(k),
     );
     if !s.running.is_empty() {
-        let stop_all = IconButton::new(&icons::POWER)
-            .variant(IconButtonVariant::GhostMuted)
-            .control_size(ControlSize::Small)
+        let stop_all = icon_action(&icons::POWER, Size::Compact)
             .label(tr(s, "session.stopAll"))
             .on_press(|s: &mut Ui| s.stop_all_confirm = true)
             .build(k)
@@ -3152,14 +3131,6 @@ fn rail(s: &Ui, k: &Kit) -> El {
         );
     }
     let mut devices = Vec::new();
-    if s.devices.is_empty() {
-        devices.push(
-            SidebarRow::new(tr(s, "sidebar.noDevicesDetected"))
-                .subtitle(tr(s, "device.emptyBody"))
-                .build(k)
-                .key("no-devices"),
-        );
-    }
     for device in &s.devices {
         // A live device is already listed under "Running".
         if s.running.contains_key(&device.serial) {
@@ -3278,12 +3249,14 @@ fn drawer_appearance(s: &Ui, k: &Kit, _layer: &mut Vec<El>, system_dark: bool) -
     // rune-kit's Select popup is clipped to 50 px inside the drawer by
     // anchored_fit, so language selection uses the same light anchored panel
     // as the other `select_control` dropdowns (see `locale_options`).
-    let language = Button::new(language_name(&s.locale, &s.locale))
-        .variant(ButtonVariant::GhostMuted)
-        .control_size(ControlSize::Regular)
-        .on_press(|s: &mut Ui| s.open_select = Some("locale".into()))
-        .build(k)
-        .key("locale-trigger");
+    let language = select_trigger(
+        k,
+        "locale-trigger".into(),
+        tr(s, "header.languageLabel"),
+        language_name(&s.locale, &s.locale).to_string(),
+        s.open_select.as_deref() == Some("locale"),
+        |s: &mut Ui| s.open_select = Some("locale".into()),
+    );
     let themes = SegmentedControl::new(
         &[
             tr(s, "header.colorModes.light"),
@@ -3319,6 +3292,26 @@ fn drawer_appearance(s: &Ui, k: &Kit, _layer: &mut Vec<El>, system_dark: bool) -
             |s| s.toggle_panel_on_top(),
         ));
     drawer_section(k, tr(s, "settings.appearance"), content)
+}
+
+fn drawer_behavior(s: &Ui, k: &Kit) -> El {
+    let content = col()
+        .w_full()
+        .gap(design::SP_XS)
+        .child(switch_row(
+            k,
+            tr(s, "settings.autoStart"),
+            s.auto_start,
+            |s| {
+                s.auto_start = !s.auto_start;
+                let _ = s.prefs.set("auto_start", &s.auto_start);
+            },
+        ))
+        .child(switch_row(k, tr(s, "settings.devMode"), s.dev_mode, |s| {
+            s.dev_mode = !s.dev_mode;
+            let _ = s.prefs.set("dev_mode", &s.dev_mode);
+        }));
+    drawer_section(k, tr(s, "settings.behavior"), content)
 }
 
 fn shortcut_row(k: &Kit, label: &str, keys: &[&str]) -> El {
@@ -3392,17 +3385,13 @@ fn drawer_core(s: &Ui, k: &Kit) -> El {
     ));
     if s.scrcpy_ok == Some(false) {
         buttons = buttons.child(
-            Button::new(tr(s, "header.installCore"))
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::Small)
+            action_button(tr(s, "header.installCore"), Tone::Primary, Size::Compact)
                 .on_press(|s: &mut Ui| s.download_scrcpy())
                 .build(k),
         );
     }
     buttons = buttons.child(
-        Button::new(tr(s, "ui.endAdb"))
-            .variant(ButtonVariant::Danger)
-            .control_size(ControlSize::Small)
+        action_button(tr(s, "ui.endAdb"), Tone::Danger, Size::Compact)
             .on_press(|s: &mut Ui| {
                 s.settings_open = false;
                 s.open_select = None;
@@ -3423,23 +3412,11 @@ fn drawer_core(s: &Ui, k: &Kit) -> El {
                     .child(text("scrcpy").font(k.ty.ui_medium).color(k.c.text_base))
                     .child(text(path).font(k.ty.small).color(k.c.text_muted).truncate()),
             )
-            .child(buttons)
-            .child(switch_row(k, tr(s, "settings.devMode"), s.dev_mode, |s| {
-                s.dev_mode = !s.dev_mode;
-                let _ = s.prefs.set("dev_mode", &s.dev_mode);
-            }))
-            .child(switch_row(
-                k,
-                tr(s, "settings.autoStart"),
-                s.auto_start,
-                |s| {
-                    s.auto_start = !s.auto_start;
-                    let _ = s.prefs.set("auto_start", &s.auto_start);
-                },
-            )),
+            .child(buttons),
     )
 }
 
+#[allow(dead_code)]
 fn drawer_session_options(s: &Ui, k: &Kit) -> El {
     drawer_section(
         k,
@@ -3454,9 +3431,7 @@ fn drawer_session_options(s: &Ui, k: &Kit) -> El {
                     .wrap(),
             )
             .child(
-                Button::new(tr(s, "settings.openLaunch"))
-                    .variant(ButtonVariant::Outline)
-                    .control_size(ControlSize::Regular)
+                action_button(tr(s, "settings.openLaunch"), Tone::Secondary, Size::Regular)
                     .on_press_tx(|s: &mut Ui, tx: &mut rune::Tx| {
                         s.settings_open = false;
                         s.open_select = None;
@@ -3479,7 +3454,9 @@ fn settings_drawer(s: &Ui, k: &Kit, layer: &mut Vec<El>, system_dark: bool) {
         .w_full()
         .gap(design::SP_XL)
         .child(drawer_appearance(s, k, &mut popups, system_dark))
-        .child(drawer_session_options(s, k))
+        .child(el().h(1.0).w_full().fill(k.c.border_muted))
+        .child(drawer_behavior(s, k))
+        .child(el().h(1.0).w_full().fill(k.c.border_muted))
         .child(drawer_core(s, k));
     let header = row()
         .w_full()
@@ -3493,9 +3470,7 @@ fn settings_drawer(s: &Ui, k: &Kit, layer: &mut Vec<El>, system_dark: bool) {
                 .grow(1.0),
         )
         .child(
-            IconButton::new(k.glyph.close)
-                .variant(IconButtonVariant::GhostMuted)
-                .control_size(ControlSize::Regular)
+            icon_action(k.glyph.close, Size::Regular)
                 .label(tr(s, "common.close"))
                 .on_press(|s: &mut Ui| {
                     s.settings_open = false;
@@ -3607,9 +3582,7 @@ fn connect_dialog(s: &Ui, k: &Kit, layer: &mut Vec<El>) {
         let address = service.address.clone();
         let label = format!("{} · {}", service.name, address);
         mdns = mdns.child(
-            Button::new(label)
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
+            action_button(label, Tone::Quiet, Size::Compact)
                 .on_press(move |s: &mut Ui| {
                     s.ip.replace_text(address.clone());
                 })
@@ -3662,19 +3635,19 @@ fn connect_dialog(s: &Ui, k: &Kit, layer: &mut Vec<El>) {
     match s.transport {
         Transport::Usb => {
             let mut actions = row().w_full().gap(design::SP_SM).items_center().child(
-                Button::new(tr(s, "connect.refreshDevices"))
-                    .variant(ButtonVariant::Outline)
-                    .control_size(ControlSize::Regular)
-                    .disabled(s.is_refreshing)
-                    .on_press(|s: &mut Ui| s.refresh_devices())
-                    .build(k)
-                    .key("connect-refresh"),
+                action_button(
+                    tr(s, "connect.refreshDevices"),
+                    Tone::Secondary,
+                    Size::Regular,
+                )
+                .disabled(s.is_refreshing)
+                .on_press(|s: &mut Ui| s.refresh_devices())
+                .build(k)
+                .key("connect-refresh"),
             );
             if s.connecting {
                 actions = actions.child(
-                    Button::new(tr(s, "connect.cancel"))
-                        .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::Regular)
+                    action_button(tr(s, "connect.cancel"), Tone::Quiet, Size::Regular)
                         .on_press(|s: &mut Ui| s.cancel_connect())
                         .build(k)
                         .key("connect-cancel"),
@@ -3701,13 +3674,15 @@ fn connect_dialog(s: &Ui, k: &Kit, layer: &mut Vec<El>) {
                 .items_end()
                 .child(col().grow(1.0).min_w(0.0).child(ip))
                 .child(
-                    Button::new(if s.connecting {
-                        tr(s, "sidebar.connecting")
-                    } else {
-                        tr(s, "sidebar.connect")
-                    })
-                    .variant(ButtonVariant::Contrast)
-                    .control_size(ControlSize::Large)
+                    action_button(
+                        if s.connecting {
+                            tr(s, "sidebar.connecting")
+                        } else {
+                            tr(s, "sidebar.connect")
+                        },
+                        Tone::Primary,
+                        Size::Dialog,
+                    )
                     .disabled(s.ip.text.trim().is_empty() || s.connecting)
                     .on_press(|s: &mut Ui| {
                         let ip = s.ip.text.clone();
@@ -3718,9 +3693,7 @@ fn connect_dialog(s: &Ui, k: &Kit, layer: &mut Vec<El>) {
                 );
             if s.connecting {
                 submit = submit.child(
-                    Button::new(tr(s, "connect.cancel"))
-                        .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::Large)
+                    action_button(tr(s, "connect.cancel"), Tone::Quiet, Size::Dialog)
                         .on_press(|s: &mut Ui| s.cancel_connect())
                         .build(k)
                         .key("connect-cancel"),
@@ -3744,13 +3717,15 @@ fn connect_dialog(s: &Ui, k: &Kit, layer: &mut Vec<El>) {
                     col().grow(1.0).min_w(0.0).child(pair_code),
                 ]))
                 .child(
-                    Button::new(if s.pairing {
-                        tr(s, "sidebar.synchronizing")
-                    } else {
-                        tr(s, "sidebar.startPairing")
-                    })
-                    .variant(ButtonVariant::Outline)
-                    .control_size(ControlSize::Regular)
+                    action_button(
+                        if s.pairing {
+                            tr(s, "sidebar.synchronizing")
+                        } else {
+                            tr(s, "sidebar.startPairing")
+                        },
+                        Tone::Secondary,
+                        Size::Regular,
+                    )
                     .disabled(
                         s.pair_ip.text.trim().is_empty()
                             || s.pair_code.text.trim().is_empty()
@@ -3805,18 +3780,20 @@ fn locale_options(s: &Ui, k: &Kit, layer: &mut Vec<El>) {
     for code in LOCALES {
         let chosen = *code;
         panel = panel.child(
-            Button::new(language_name(&s.locale, chosen))
-                .variant(if s.locale == chosen {
-                    ButtonVariant::Contrast
+            action_button(
+                language_name(&s.locale, chosen),
+                if s.locale == chosen {
+                    Tone::Primary
                 } else {
-                    ButtonVariant::Ghost
-                })
-                .control_size(ControlSize::Small)
-                .on_press(move |s: &mut Ui| {
-                    s.set_locale(chosen);
-                    s.open_select = None;
-                })
-                .build(k),
+                    Tone::Quiet
+                },
+                Size::Compact,
+            )
+            .on_press(move |s: &mut Ui| {
+                s.set_locale(chosen);
+                s.open_select = None;
+            })
+            .build(k),
         );
     }
     layer.push(panel);
@@ -3867,9 +3844,7 @@ fn shortcuts_dialog(s: &Ui, k: &Kit, layer: &mut Vec<El>) {
 }
 
 fn shortcuts_button(s: &Ui, k: &Kit) -> El {
-    Button::new(tr(s, "shortcuts.title"))
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
+    action_button(tr(s, "shortcuts.title"), Tone::Secondary, Size::Regular)
         .on_press(|s: &mut Ui| s.shortcuts_open = true)
         .build(k)
         .w_full()
@@ -3885,9 +3860,7 @@ fn end_adb_dialog(s: &Ui, k: &Kit, layer: &mut Vec<El>) {
         .on_close(|s: &mut Ui| s.confirm_kill_adb = false)
         .child(
             col().w_full().padding(design::SP_LG).child(
-                Button::new(tr(s, "ui.end"))
-                    .variant(ButtonVariant::Danger)
-                    .control_size(ControlSize::Regular)
+                action_button(tr(s, "ui.end"), Tone::Danger, Size::Regular)
                     .on_press(|s: &mut Ui| {
                         s.confirm_kill_adb = false;
                         s.kill_adb();
@@ -3925,20 +3898,20 @@ fn stop_all_dialog(s: &Ui, k: &Kit, layer: &mut Vec<El>) {
                     row()
                         .gap(design::SP_SM)
                         .child(
-                            Button::new(tr(s, "session.stopAllConfirm"))
-                                .variant(ButtonVariant::Danger)
-                                .control_size(ControlSize::Regular)
-                                .on_press(|s: &mut Ui| {
-                                    s.stop_all_confirm = false;
-                                    s.stop_all_sessions();
-                                })
-                                .build(k)
-                                .key("stop-all-confirm"),
+                            action_button(
+                                tr(s, "session.stopAllConfirm"),
+                                Tone::Danger,
+                                Size::Regular,
+                            )
+                            .on_press(|s: &mut Ui| {
+                                s.stop_all_confirm = false;
+                                s.stop_all_sessions();
+                            })
+                            .build(k)
+                            .key("stop-all-confirm"),
                         )
                         .child(
-                            Button::new(tr(s, "common.cancel"))
-                                .variant(ButtonVariant::Ghost)
-                                .control_size(ControlSize::Regular)
+                            action_button(tr(s, "common.cancel"), Tone::Quiet, Size::Regular)
                                 .on_press(|s: &mut Ui| s.stop_all_confirm = false)
                                 .build(k)
                                 .key("stop-all-cancel"),
@@ -3969,17 +3942,17 @@ fn disconnect_dialog(s: &Ui, k: &Kit, layer: &mut Vec<El>) {
                     row()
                         .gap(design::SP_SM)
                         .child(
-                            Button::new(tr(s, "device.disconnectConfirm"))
-                                .variant(ButtonVariant::Danger)
-                                .control_size(ControlSize::Regular)
-                                .on_press(|s: &mut Ui| s.confirm_disconnect())
-                                .build(k)
-                                .key("disconnect-confirm"),
+                            action_button(
+                                tr(s, "device.disconnectConfirm"),
+                                Tone::Danger,
+                                Size::Regular,
+                            )
+                            .on_press(|s: &mut Ui| s.confirm_disconnect())
+                            .build(k)
+                            .key("disconnect-confirm"),
                         )
                         .child(
-                            Button::new(tr(s, "common.cancel"))
-                                .variant(ButtonVariant::Ghost)
-                                .control_size(ControlSize::Regular)
+                            action_button(tr(s, "common.cancel"), Tone::Quiet, Size::Regular)
                                 .on_press(|s: &mut Ui| s.cancel_disconnect())
                                 .build(k)
                                 .key("disconnect-cancel"),
@@ -4013,14 +3986,12 @@ fn update_dialog(s: &Ui, k: &Kit, layer: &mut Vec<El>) {
             row()
                 .gap(design::SP_SM)
                 .child(
-                    Button::new(tr(s, "alerts.updateBtn"))
-                        .variant(ButtonVariant::Contrast)
+                    action_button(tr(s, "alerts.updateBtn"), Tone::Primary, Size::Auto)
                         .on_press(|s: &mut Ui| s.update_now())
                         .build(k),
                 )
                 .child(
-                    Button::new(tr(s, "alerts.cancelBtn"))
-                        .variant(ButtonVariant::Ghost)
+                    action_button(tr(s, "alerts.cancelBtn"), Tone::Quiet, Size::Auto)
                         .on_press(|s: &mut Ui| s.update_dialog_open = false)
                         .build(k),
                 ),
@@ -4052,14 +4023,16 @@ fn onboarding_dialog(s: &Ui, k: &Kit, layer: &mut Vec<El>) {
             row()
                 .gap(design::SP_SM)
                 .child(
-                    Button::new(tr(s, "onboarding.downloadCoreBinaries"))
-                        .variant(ButtonVariant::Contrast)
-                        .on_press(|s: &mut Ui| s.download_scrcpy())
-                        .build(k),
+                    action_button(
+                        tr(s, "onboarding.downloadCoreBinaries"),
+                        Tone::Primary,
+                        Size::Auto,
+                    )
+                    .on_press(|s: &mut Ui| s.download_scrcpy())
+                    .build(k),
                 )
                 .child(
-                    Button::new(tr(s, "onboarding.continueToApp"))
-                        .variant(ButtonVariant::Ghost)
+                    action_button(tr(s, "onboarding.continueToApp"), Tone::Quiet, Size::Auto)
                         .on_press(|s: &mut Ui| s.onboarding_open = false)
                         .build(k),
                 ),
@@ -4087,8 +4060,7 @@ fn alert_dialog(s: &Ui, k: &Kit, layer: &mut Vec<El>) {
                 .gap(design::SP_SM)
                 .child(text(message).font(k.ty.small).color(k.c.text_muted).wrap())
                 .child(
-                    Button::new(tr(s, "common.ok"))
-                        .variant(ButtonVariant::Contrast)
+                    action_button(tr(s, "common.ok"), Tone::Primary, Size::Auto)
                         .on_press(|s: &mut Ui| s.alert = None)
                         .build(k),
                 ),
@@ -4099,7 +4071,14 @@ fn alert_dialog(s: &Ui, k: &Kit, layer: &mut Vec<El>) {
 pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     let system_dark = cx.system_dark();
     let dark = s.resolved_dark(system_dark);
-    let k = theme::kit(dark);
+    let base = theme::kit(dark);
+    let mut kit = Kit::clone(base);
+    // #6 one accent: switches, sliders and the selected tab use the primary
+    // button's contrast colour instead of the system blue.
+    kit.c.bg_accent = kit.c.bg_contrast;
+    kit.c.text_accent = kit.c.text_base;
+    kit.c.knob_on = kit.c.bg_base;
+    let k = &kit;
     // The system's caption symbols follow the OS appearance; keep them readable on
     // the app's own light or dark titlebar instead.
     cx.caption_color(k.c.icon_muted);

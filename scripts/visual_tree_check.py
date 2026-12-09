@@ -43,9 +43,9 @@ BASE_RECTS = {
     "rail": [0, 48, 264, 842],
     "main": [265, 48, 935, 842],
     "mode-row": [297, 148, 587, 34],
-    "settings-card": [297, 214, 587, 401],
-    "advanced-toggle": [317, 555, 547, 40],
-    "session-panel": [908, 80, 260, 188],
+    "settings-card": [297, 214, 587, 392],
+    "advanced-toggle": [317, 546, 547, 40],
+    "session-panel": [908, 80, 260, 192],
     "session-cta": [924, 188, 228, 36],
     "console": [265, 849, 935, 41],
     "open-settings": [1030, 11.5, 24, 24],
@@ -62,7 +62,6 @@ SCENE_START = {
 COMMON_TEXTS_ZH = (
     "ScrcpyGUI",
     "设备",
-    "启动配置",
     "输入与音频",
     "更多会话选项",
     "日志",
@@ -73,7 +72,6 @@ COMMON_TEXTS_ZH = (
 COMMON_TEXTS_EN = (
     "ScrcpyGUI",
     "Devices",
-    "Launch settings",
     "Input & audio",
     "More session options",
     "Log",
@@ -291,9 +289,9 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
         check_geom("settings-card", x=297, y=214, w=587)
         check_geom("advanced-toggle", x=317, w=547, h=40)
         if scene in ("compare-dark", "compare-light", "compare-en"):
-            check_geom("settings-card", h=401)
-            check_geom("advanced-toggle", y=555)
-            check_geom("session-panel", x=908, y=80, w=260, h=188)
+            check_geom("settings-card", h=392)
+            check_geom("advanced-toggle", y=546)
+            check_geom("session-panel", x=908, y=80, w=260, h=192)
             check_geom("session-cta", x=924, y=188, w=228, h=36)
         else:
             check_geom("session-panel", x=908, y=80, w=260)
@@ -331,14 +329,11 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
             check(f"connected text[{expected}]", expected in texts, True)
 
     if scene == "compare-empty":
-        for expected in (
-            ("Connect a device", "No devices detected")
-            if english
-            else ("连接设备", "未检测到设备")
-        ):
-            check(f"empty text[{expected}]", expected in texts, True)
+        check("empty text[title]", ("Connect a device" if english else "连接设备") in texts, True)
         check("empty connect CTA", "device-connect" in by_key, True)
-        check("empty rail row", "no-devices" in by_key, True)
+        # The main area explains an empty list; the rail does not repeat it.
+        check("empty rail row removed", "no-devices" in by_key, False)
+        check("empty state has one primary action", sum(1 for e in elements if e.get("key") == "guide-action"), 1)
         check("first-run guide: one sentence + one button", "guide-action" in by_key, True)
         check("empty scene has no history", "192.168.1.42:5555" in texts, False)
         check("empty scene hides the session panel", "session-panel" in by_key, False)
@@ -413,7 +408,9 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
     if scene in ("compare-running", "compare-multi"):
         check("running timer", any("00:12:" in text for text in texts), True)
         check("running quality word", any("画质：" in text for text in texts), True)
-        check("running hint", "Ctrl+Alt+Shift+C" in " ".join(texts), True)
+        # The loose shortcut line is gone; the shortcuts sheet entry replaces it.
+        check("no loose shortcut text", "Ctrl+Alt+Shift+C" in " ".join(texts), False)
+        check("shortcuts entry", "open-shortcuts" in by_key, True)
     if scene == "compare-blocked":
         check(
             "blocked install message",
@@ -478,8 +475,6 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
         for expected in (
             "设置",
             "外观",
-            "会话选项",
-            "打开启动配置",
             "核心",
             "结束 ADB",
             "选择文件夹",
@@ -487,31 +482,8 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
             check(f"drawer text[{expected}]", expected in drawer_texts, True)
         check("behavior wall removed", "行为设置" in drawer_texts, False)
         check("recording moved out of the drawer", "录制画面" in drawer_texts, False)
-        check(
-            "drawer open-launch action",
-            "open-launch-settings" in drawer_by_key,
-            True,
-        )
-        launch_tree = render(
-            scene,
-            [
-                {"t": 0.02, "focus": True},
-                {"t": 0.1, "type": "tap", "key": "open-settings"},
-                {"t": 0.35, "type": "tap", "key": "open-launch-settings"},
-                {"t": 0.9, "type": "mark", "name": "state"},
-            ],
-        )
-        launch_by_key = {
-            el.get("key"): el
-            for el in launch_tree.get("elements", [])
-            if el.get("key")
-        }
-        check("drawer closes from session options", "settings-drawer" in launch_by_key, False)
-        check(
-            "session options open the advanced list",
-            launch_by_key.get("advanced-toggle", {}).get("expanded"),
-            True,
-        )
+        # The pointer-only "session options" block is gone from the drawer.
+        check("drawer has no session-options pointer", "open-launch-settings" in drawer_by_key, False)
         check("shortcuts no longer in the drawer", "投屏会话" in drawer_texts, False)
         check("drawer close button", "close-settings" in drawer_by_key, True)
         for fail in containment_failures(drawer_tree, "settings-drawer"):
@@ -698,6 +670,7 @@ def check_scene(scene: str) -> tuple[int, list[str]]:
                 "advanced",
                 [
                     {"t": 0.02, "focus": True},
+                    {"t": 0.05, "type": "wheel", "key": "main", "dy": -200},
                     {"t": 0.1, "type": "tap", "key": "advanced-toggle"},
                     {"t": 0.3, "type": "wheel", "key": "main", "dy": -300},
                     {"t": 0.5, "type": "tap", "key": "advanced-group-picture"},

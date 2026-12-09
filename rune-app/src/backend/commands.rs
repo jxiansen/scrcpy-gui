@@ -509,7 +509,7 @@ async fn query_friendly_name(adb_path: &str, serial: &str) -> Option<String> {
     let command = if is_emulator_serial(serial) {
         "getprop ro.boot.qemu.avd_name; getprop ro.kernel.qemu.avd_name"
     } else {
-        "getprop ro.product.marketname; getprop ro.product.manufacturer; getprop ro.product.model"
+        "m=$(getprop ro.product.marketname); m=${m:-$(getprop ro.vendor.oplus.market.name)}; m=${m:-$(getprop ro.config.marketing_name)}; m=${m:-$(getprop ro.product.vendor.marketname)}; echo $m; getprop ro.product.manufacturer; getprop ro.product.model"
     };
     let output = timeout(
         ADB_QUERY_TIMEOUT,

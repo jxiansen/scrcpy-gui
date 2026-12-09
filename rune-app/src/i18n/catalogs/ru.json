@@ -386,7 +386,7 @@
   "session.newTitle": "Новый сеанс",
   "session.newSubtitle": "Выберите устройство и параметры изображения, затем начните.",
   "session.configNote": "Применяется к этому запуску",
-  "session.pictureGroup": "Изображение",
+  "session.pictureGroup": "Основное",
   "session.title": "Этот сеанс",
   "session.mode": "Режим",
   "session.picture": "Изображение",
@@ -441,5 +441,6 @@
   "controlPanel.presetScreen": "Как экран ПК",
   "session.qualityLow": "Качество: низкое",
   "session.qualityMedium": "Качество: среднее",
-  "session.qualityHigh": "Качество: высокое"
+  "session.qualityHigh": "Качество: высокое",
+  "settings.behavior": "Поведение"
 }

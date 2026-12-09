@@ -18,6 +18,21 @@ def main() -> int:
             problems.append(f'kit.rs:{no}: ad-hoc TextStyle; use k.ty.* or design::title()/timer()')
         if re.search(r'ButtonVariant::(Submit|Neutral)\b', line):
             problems.append(f'kit.rs:{no}: retired button variant')
+    text = KIT.read_text(encoding='utf-8')
+    if text.count('Switch::new(') != 1:
+        problems.append('switches must go through switch_row (one Switch::new)')
+    # One constructor per control: pages go through the wrappers.
+    for ctor, wrapper in (('Button::new(', 'action_button'), ('Slider::new(', 'slider_control'), ('Select::new(', 'select_panel')):
+        raw = len(re.findall(r'(?<![A-Za-z])' + re.escape(ctor), text))
+        if raw > (0 if ctor == 'Select::new(' else 1):
+            problems.append(f'{ctor[:-1]} used {raw}x; build it through {wrapper}()')
+    if text.count('IconButton::new(') != 1:
+        problems.append('IconButton must go through icon_action()')
+    if text.count('role("combobox")') != 1:
+        problems.append('select triggers must go through select_trigger()')
+    outside = text.split('fn action_button(')[0] + text.split('fn slider_control(')[1]
+    if re.search(r'(?<!Icon)ButtonVariant::', outside):
+        problems.append('ButtonVariant/ControlSize outside the wrappers; pick a Tone/Size instead')
     if problems:
         print(f'FAIL design: {len(problems)} problem(s):')
         for p in problems[:30]:
