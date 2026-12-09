@@ -8,64 +8,50 @@ on:
         required: true
         default: 'patch'
         type: choice
-        options:
-          - patch
-          - minor
-          - major
+        options: [patch, minor, major]
+
+permissions:
+  contents: write
+  pull-requests: write
 
 jobs:
   bump:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          token: ${{ secrets.RELEASE_TOKEN }} # Use a PAT to allow triggering other workflows
+          token: ${{ secrets.RELEASE_TOKEN }}
 
-      - name: Setup Node
-        uses: actions/setup-node@v7
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          node-version: 24
+          python-version: '3.12'
 
-      - name: Git Config
+      - name: Git config
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Bump package.json version
-        run: |
-          npm version ${{ github.event.inputs.bump_type }} --no-git-tag-version
-          NEW_VERSION=$(node -p "require('./package.json').version")
-          echo "NEW_VERSION=$NEW_VERSION" >> $GITHUB_ENV
-
-      - name: Update tauri.conf.json
-        run: |
-          # Use jq to update version in tauri.conf.json
-          jq ".version = \"${{ env.NEW_VERSION }}\"" src-tauri/tauri.conf.json > src-tauri/tauri.conf.json.tmp && mv src-tauri/tauri.conf.json.tmp src-tauri/tauri.conf.json
-
-      - name: Update Cargo.toml
-        run: |
-          # Use sed to update version in Cargo.toml [package] section
-          sed -i "s/^version = \".*\"/version = \"${{ env.NEW_VERSION }}\"/" src-tauri/Cargo.toml
+      # Updates rune-app/Cargo.toml AND Cargo.lock so the resulting PR never
+      # leaves a stale lockfile behind (all builds use --locked).
+      - name: Bump version + lockfile
+        id: version
+        run: python scripts/bump_version.py "${{ inputs.bump_type }}" >> "$GITHUB_OUTPUT"
 
       - name: Create Pull Request
-        id: cpr
         uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          commit-message: "chore: bump version to v${{ env.NEW_VERSION }}"
-          committer: "github-actions[bot] <github-actions[bot]@users.noreply.github.com>"
-          author: "github-actions[bot] <github-actions[bot]@users.noreply.github.com>"
-          branch: "chore/version-bump-v${{ env.NEW_VERSION }}"
-          title: "chore: bump version to v${{ env.NEW_VERSION }}"
+          commit-message: "chore: bump version to v${{ steps.version.outputs.version }}"
+          branch: "chore/version-bump-v${{ steps.version.outputs.version }}"
+          title: "chore: bump version to v${{ steps.version.outputs.version }}"
           body: |
-            Bumping version to v${{ env.NEW_VERSION }}
-            - Bump type: ${{ github.event.inputs.bump_type }}
-            - Updated: `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`
+            Bumping `scrcpy-gui` to v${{ steps.version.outputs.version }} in
+            `rune-app/Cargo.toml` and `Cargo.lock`.
+
+            Merging this PR triggers the automatic tag and draft release.
           labels: |
             version-bump
             automated-pr
-

@@ -1,48 +1,178 @@
-# AGENTS.md
+# AGENTS.md — ScrcpyGUI (Rune edition)
 
-ScrcpyGUI is a Tauri v2 desktop GUI (React 19 + TypeScript + Vite) that drives external `scrcpy` and `adb` binaries. There is no mocked backend; frontend-only runs cannot exercise real behavior.
+This repository is a native Rust desktop app. The former Tauri v2 + React 19
+frontend was removed; the GUI now runs on [Rune](https://github.com/anomalyco/rune)
+(`rune` + `rune-kit`), a wgpu/winit-based UI framework. There is no webview, no
+Node toolchain, and no mocked backend.
 
 ## Commands
 
-- Use **npm**: `package-lock.json` is committed and CI uses `npm ci`. Don't switch to bun/pnpm.
-- Node 24 in CI; `package.json` engines require `>=22.12` (Vite 8). `npm ci` is the clean install and avoids lockfile churn.
-- `npm run tauri dev` — run the real app. It starts Vite itself on fixed port 1430 (`strictPort`; 1420 is excluded by Windows/WinNAT on some machines); don't pre-start Vite.
-- `npm run dev` — frontend only. Every device/binary call is a Tauri `invoke`, so devices, scrcpy detection and settings loading fail. Not a valid app smoke test.
-- `npm run lint` — only `tsc --noEmit`. There is no ESLint or Prettier config in this repo.
-- `npm test` — Vitest + jsdom; no device or scrcpy needed.
-  - one file: `npm test -- src/components/__tests__/Sidebar.test.tsx`
-  - one test: `npm test -- -t "renders device list correctly"`
-- `npm run build` — `tsc && vite build`; `npm run tauri build` adds the desktop bundle.
-- Linux bundle: `npm run build:linux` (AppImage env workarounds). CI build check: `npm run tauri build -- --no-bundle`.
-- Rust, from `src-tauri/`: `cargo clippy --all-targets` and `cargo test`; PR CI runs both on Linux and Windows.
-  - Rust tests live only in `commands.rs`. When adding a `ScrcpyConfig` field, update the `base_config` fixture too or `cargo test` stops compiling.
+- `python scripts/check.py` — the single full gate: fmt, clippy, `--locked`
+  tests/build, repo consistency checks, i18n catalogs, all ten structural
+  fixture scenes and PNG goldens. CI runs this on Windows and
+  `check.py --no-golden` on Linux. `--fast` skips visual layers,
+  `--visual-only` skips Rust checks, `--scene NAME` limits the structural run.
+- `cargo run -p scrcpy-gui` — run the real app (opens a native window).
+- `cargo run -q -p scrcpy-gui -- --snap out.png --tree tree.json` — Rune headless
+  render; use it to check layout without a display.
+- `cargo test -p scrcpy-gui` — Rust unit tests; they live beside the code
+  (scrcpy arguments, ADB parsing, downloads, session lifecycle, event and
+  layer mapping).
+- `cargo clippy --all-targets -- -D warnings` and `cargo fmt --all -- --check` —
+  CI checks (also covered by `check.py`).
+- `cargo build --release -p scrcpy-gui` — release binary.
+- `python scripts/visual_tree_check.py [scene]` — structural visual gate;
+  defaults to all ten scenes (`compare-dark`, `compare-light`,
+  `compare-camera`, `compare-desktop`, `compare-en`, `compare-empty`,
+  `compare-ar`, `compare-running`, `compare-blocked`, `compare-multi`),
+  `--list` lists them.
+  Asserts the flat shell, left launch panel, right session panel, console and
+  the settings/advanced/console drawer states from Rune's `--tree`.
+- `python scripts/visual_image_check.py` — golden PNG regression (use `--bless`
+  on Windows to update goldens); `python scripts/visual_diff.py A.png B.png` —
+  generic PNG diff. See `tests/visual/README.md` for the old-vs-new procedure.
+- `python scripts/check_i18n.py` — locale catalog consistency against `en.json`.
+- `python scripts/bump_version.py patch|minor|major` — bump the version in both
+  `Cargo.toml` and `Cargo.lock`; `--dry-run` previews it.
+
+Rust 1.99.1 is pinned in `rust-toolchain.toml` (Rune requires it). Do not bump
+the `windows` crate independently of Rune's patched dependency set. Engineering
+conventions, CI layout and release steps are in `CONTRIBUTING.md`; add new
+checks to `scripts/check.py`, never to a workflow alone.
 
 ## Architecture
 
-- `src/hooks/useScrcpy.ts` is the frontend state/backend hub: `ScrcpyConfig` type and defaults, all `invoke` calls, Tauri event subscriptions, localStorage persistence, device polling.
-- `src-tauri/src/commands.rs` holds almost all backend logic: binary resolution, ADB, `build_scrcpy_args`, process supervision, downloads, window capture. It is large and behavior-dense; change it in small patches.
-- `ScrcpyConfig` is duplicated: camelCase TS interface in `useScrcpy.ts` and Rust struct in `commands.rs` (`#[serde(rename_all = "camelCase")]`). Add fields to both; serde silently ignores unknown JS fields.
-- New Tauri commands must be registered in the `src-tauri/src/lib.rs` `invoke_handler`. New plugin permissions or windows go in `src-tauri/capabilities/default.json` (current labels: `main`, `splashscreen`).
-- scrcpy launch arguments are generated only in `build_scrcpy_args`, split by `sessionMode` (`mirror` / `camera` / `desktop`). Change flags there and cover them with Rust unit tests.
-- Renderer/option lists are discovered at runtime from `scrcpy --help` and OS-filtered; don't hardcode them in React. `--hwdec` is exposed only when the installed binary advertises it (`supportsHwdec`), and values live in `HWDEC_VALUES` on the Rust side.
-- Binary lookup order: custom folder → `scrcpy-bin/` beside the executable → `scrcpy-bin/` in the working directory → `PATH`. `adb` and `scrcpy-server` must sit beside `scrcpy`.
-- `download_scrcpy` picks the platform archive (including `winarm64`), verifies the release's `SHA256SUMS.txt`, and fails closed before extraction; keep that check when changing download logic.
-- Rust → frontend events: `scrcpy-log`, `scrcpy-status`, `scrcpy-window-pos`, `download-progress`. Reuse these rather than adding parallel lifecycle channels.
-- Settings live in webview localStorage, not a Rust store: `scrcpy_config`, `scrcpy_theme`, `scrcpy_color_mode`, `scrcpy_window_positions`, `scrcpy_history`, `scrcpy_locale`, `scrcpy_onboarding_done`.
-- The main window starts hidden and is revealed by `close_splashscreen` from `App.tsx`; preserve that startup flow when changing windows.
+- `Cargo.toml` (workspace root): Rune dependency pinned to a `dev` revision and
+  the eight `[patch.crates-io]` forks Rune requires. Consumers must repeat those
+  patches at the workspace root; Cargo does not inherit them from Rune.
+- `rune-app/src/main.rs`: `AppSpec` with `setup`/`poll`, plus the two OS shortcuts
+  registered through `rune::App::global_shortcut`; `on_quit` calls
+  `commands::shutdown_all()`.
+- `rune-app/src/backend/commands.rs`: the old `src-tauri/src/commands.rs` with the
+  Tauri attribute/parameter plumbing removed. Binary lookup, ADB commands,
+  `build_scrcpy_args`, downloads, generation-scoped process supervision and
+  Win32 window capture live here.
+- `rune-app/src/backend/mod.rs`: `ScrcpyState` (was `app.manage(...)`), `EventSink`
+  (was `Window::emit`) and app-directory helpers.
+- `rune-app/src/ui/state.rs`: `Ui` state + async bridge. Async commands run on a
+  tokio runtime; results and backend events go through an unbounded channel,
+  `EventSink` wakes Rune, and `Ui::poll` applies changes on the UI thread.
+- `rune-app/src/ui/kit.rs`: the flat shell (custom titlebar row, fixed `Sidebar`
+  rail, scrollable main, right settings drawer), the official OpenCode theme and
+  the rune-kit fields/buttons. The main area is a 588 pt launch panel on the left
+  and a 260 pt session panel on the right, with the console as the only bottom
+  bar. The drawer holds app-level settings (appearance, language, core); every
+  per-session option lives in the launch panel's advanced groups. Every dropdown
+  uses `select_control`: a light
+  anchored panel under its trigger with outside-click and Escape dismissal, no
+  scrim and no focus steal (not a modal `Dialog`). Custom pieces are the session
+  panel, console, file-drop target and scrcpy icons.
+- `rune-app/src/ui/state.rs` holds the selected device, appearance
+  (`color_mode`), `panel_on_top`, `connect_open`/`about_open`,
+  `settings_open`/`advanced_open`/`console_open`, the open dropdown
+  (`open_select`), the device menu (`device_menu_open`), the per-device session
+  start timestamps and launch snapshots (`session_started`, `session_snapshots`)
+  and the async bridge.
+- `rune-app/src/platform/`: global shortcut handlers and the Windows-only
+  borderless-window drag hook (previously `grab.rs` + Tauri shortcuts plugin).
+- `rune-app/src/i18n.rs` + `catalogs/`: all eight locales exported verbatim from
+  the old TS bundles, with English fallback and `{var}` interpolation. Missing
+  keys resolve through a fallback path that never leaks a new `String` per
+  lookup.
 
-## UI conventions
+Settings live in `rune::prefs::Prefs` (`com.kb.scrcpy-gui`), not localStorage.
+Settings keys: `config` (including `session_mode`), `color_mode` (legacy `dark`
+still readable), `panel_on_top`, `window`, `locale`, `history`.
 
-- User-visible copy goes through `t()` from `src/i18n`. `locales/en.ts` is the typed source of truth; all 8 locale files are typed as `Translations = typeof en`, so a new key must be added to every locale or `npm run lint` fails. Empty/missing values fall back to English at runtime.
-- Tests render components without `I18nProvider`; `t()` falls back to English, so tests assert English text.
-- Tailwind v4 via PostCSS is config-free: theme tokens are in `src/index.css` under `@theme` and CSS variables. Themes use `data-theme` + `data-mode` on `<html>`; prefer `bg-primary` / `text-on-primary` / `var(--...)` and check both light and dark (light mode remaps many zinc/black utilities in `index.css`).
+## Event contract
 
-## Platform and release notes
+Backend events keep their old names so the ported logic stays recognisable:
 
-- Windows-specific code (`grab.rs`, Win32 window capture) is `#[cfg(target_os = "windows")]`; Linux uses `xdotool`, macOS `osascript`. Keep other targets compiling.
-- The `windows` crate is pinned to 0.62 to match Tauri 2.12's tao/wry; don't bump it independently.
-- Global shortcuts are OS-level and share one plugin instance in `shortcuts.rs` (Ctrl+Alt+Shift+C recenter; Ctrl+Alt+Shift+W drag on Windows). Register new shortcuts there.
-- Version is duplicated in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`; bump all three. `bump_version.yml` does this, and merging its `chore/version-bump-v*` PR creates the `v*` tag that triggers the draft release build.
-- `flake.nix` still pins version 4.0.0 and its own hashes; the version-bump workflow does not update it, and refreshing it requires Nix.
-- Security baseline: Tauri CSP is enabled (prod + dev), fonts/noise are self-hosted, `withGlobalTauri` is off, and the unused `tauri-plugin-shell` is not installed. Don't reintroduce external asset URLs.
-- `scrcpy-gui-v3`, `scrcpy_gui_v3_lib`, and `com.kb.scrcpy-gui-v3` are legacy, intentional names; don't rename them casually.
+- `scrcpy-log` — one `String` per console line.
+- `scrcpy-status` — either `{device,running}` or a status object
+  `{type,message,percent}`. Download progress is
+  `{type:"download-progress",percent}`, throttled to at most one event per 1 %
+  or 100 ms; the legacy top-level `download-progress` name is still accepted.
+- `scrcpy-window-pos` — the sampled mirror-window position.
+- Local bridge events: `device-list`, `mdns-list`, `display-list`,
+  `encoder-list`, `scrcpy-check`, `adb-killed`, `update-available`,
+  `app-toast` (`{title,description}`) and `toast-expire` (`{seq}`).
+
+`Ui::handle_event` is the only place that turns them into state.
+
+## Session lifecycle
+
+Sessions are keyed by device and guarded by a generation counter:
+
+- `commands::next_generation` increments a per-device counter. A start is
+  accepted only if its generation is still current before and after the spawn;
+  a stale start exits without touching the process map. Start failures are
+  returned as `Err` and surfaced by `Ui` as an alert, never swallowed.
+- `commands::stop_scrcpy` increments the generation, sets the device's shutdown
+  token, runs `taskkill /F /T` (absolute System32 path on Windows), waits for
+  the process to exit and verifies the result. The mirror window's last
+  position is sampled before its process entry is removed.
+- `commands::shutdown_all()` is called from `on_quit`; it sets the global
+  shutdown flag, drains and kills every child, and prevents an in-flight spawn
+  from inserting a new process afterwards.
+- `commands::is_running(device)` lets the UI query the authoritative process
+  state; `Ui::start_session` asks for a fresh generation before launching, and
+  `Ui::stop_session` awaits `stop_scrcpy`.
+
+## Tests
+
+Rust tests sit beside the code they cover: `backend/commands.rs` (scrcpy
+argument and camera-facing building, ADB/mDNS parsing, window-position maths,
+download filename sanitising, session generation and stop helpers),
+`ui/state.rs` (event mapping, running table, layer closing), `ui/kit.rs`
+(camera-facing option mapping) and `i18n.rs` (missing-key fallback).
+`cargo test --all-targets --locked` runs them all; `scripts/check.py` then runs
+the visual gates: ten fixture scenes, 714+ structural assertions and the PNG
+goldens. Add a unit test with every behavioural change; a visual change also
+needs its re-blessed golden in the same commit.
+
+## Platform notes
+
+- `grab.rs` is `#[cfg(target_os = "windows")]`; Linux/macOS use xdotool/osascript
+  inside `commands.rs` for window position/recenter.
+- `single_instance` is skipped for headless runs (`--scene/--snap/--tree/--script`)
+  so visual checks can run while the GUI is open. Tray creation is skipped there too.
+- Windows starts a tray (`platform/tray.rs`) and uses `keep_running` when it exists:
+  closing the window leaves the process in the notification area; the tray Quit
+  calls `on_quit`, which runs `commands::shutdown_all()`: it kills every scrcpy
+  child synchronously and blocks new spawns. macOS has no tray in this Rune rev;
+  Linux gets one only where a tray host runs.
+- The Settings > Appearance pin sets the GUI window's `panel_on_top` via
+  `WindowHandle::set_always_on_top`; it is unrelated to scrcpy's
+  `config.always_on_top` (`--always-on-top`). Taskbar Busy/badge state is pushed
+  from `Ui::poll` through `WindowHandle::set_taskbar`.
+- The GUI window's place is saved under the `window` Prefs key on `on_close` /
+  `on_quit` and restored in `on_ready`; sizes are physical, `resize_instant`
+  takes the logical size back. `LiveRegion::Polite` is on the newest log line.
+- Binary lookup order: custom folder → `scrcpy-bin/` beside the exe → `scrcpy-bin/`
+  in the working directory → `PATH`. `adb` and `scrcpy-server` sit beside `scrcpy`.
+- One brand glyph feeds three surfaces: the tray
+  (`platform/tray-icon.rgba`), the Windows executable resource
+  (`rune-app/icons/app.ico` via `build.rs`) and the README (`icon.svg` /
+  `icon.png`). `icons::BRAND` carries the same phone → screen arrow in-app;
+  change the source SVG and regenerate all three together.
+- `download_scrcpy` still verifies `SHA256SUMS.txt` before extracting. Keep it.
+
+## Ported behaviour
+
+- Friendly device names (`adb shell getprop`, emulator AVD rule, display priority).
+- Wireless history: 10 newest-first `ip:port` entries, 25 s reconnect loop.
+- Update check (once per path), ThemedModal-style update dialog, report export.
+- 9-pass / 2 s device+mDNS settle polling with a shared busy guard, plus a 5 s
+  background poll that keeps both lists current and does not clear them on a
+  transient failure.
+- Full 8-locale catalogs, the official OpenCode light/dark/system appearance,
+  window-wide file drag-and-drop, terminal timestamps and the console card.
+
+## Remaining differences
+
+- The pairing dialog has no 2 s mDNS waiting state; the inline pair form works.
+- The crash `ErrorBoundary` screen is gone (Rust panics are not caught in-view).
+- The old noise/glass/glow layers and five palettes are gone with the official
+  theme; the drop target has no hover highlight (the window-wide drop works).
+- A real device/scrcpy session has not been exercised end-to-end here.
