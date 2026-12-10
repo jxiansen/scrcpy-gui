@@ -1,0 +1,1 @@
+Successfully paired to 192.168.1.42:37123 [guid=adb-R5CT30ABC-XyZ]

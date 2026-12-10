@@ -28,11 +28,6 @@ jobs:
           toolchain: 1.99.1
           components: clippy, rustfmt
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
       - name: Rust cache
         uses: swatinem/rust-cache@v2
 
@@ -44,14 +39,18 @@ jobs:
             libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev \
             libudev-dev libasound2-dev
 
-      # scripts/check.py is the single gate definition: fmt, clippy, --locked
-      # tests/build, repo consistency checks, i18n catalogs and all seven
-      # structural fixture scenes. PNG goldens depend on font rasterisation and
-      # were captured on Windows, so only the Windows leg runs them.
-      - name: Full gate (Linux, no PNG goldens)
-        if: runner.os == 'Linux'
-        run: python scripts/check.py --no-golden
-
-      - name: Full gate + PNG goldens (Windows)
+      # `cargo xtask ci` is the single gate (fmt, clippy, all tests incl.
+      # visual goldens). Goldens are font-rasterisation sensitive and were
+      # captured on Windows, so the Linux leg runs unit tests only via the
+      # bin target (tests/visual.rs is Windows-golden based).
+      - name: Full gate (Windows, incl. visual goldens)
         if: runner.os == 'Windows'
-        run: python scripts/check.py
+        run: cargo xtask ci
+
+      - name: Gate without visual goldens (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test -p scrcpy-desk-core -p xtask
+          cargo test -p scrcpy-desk --bin scrcpy-desk

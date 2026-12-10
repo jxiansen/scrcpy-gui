@@ -5,6 +5,7 @@ __pycache__/
 
 # Rust build output
 target/
+crates/scrcpy-desk/dist/
 *.pdb
 
 # Headless render artefacts

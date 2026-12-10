@@ -1,0 +1,11 @@
+Usage: scrcpy [options]
+
+    -s, --serial=serial          use device with given serial
+        --max-size=value         limit the video size
+    -b, --video-bit-rate=value
+        --record=file
+        --record-format=format
+        --new-display=widthxheight/dpi
+        --no-audio
+        --no-control
+        --camera-id=id

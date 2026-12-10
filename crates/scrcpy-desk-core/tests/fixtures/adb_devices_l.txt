@@ -1,0 +1,7 @@
+List of devices attached
+ZY22MGW35T            device usb:1-1 product:husky model:SM_S911B device:husky transport_id:1
+192.168.1.50:5555     device product:foo model:Pixel_8 transport_id:2
+adb-ZY22MGW35T-Z3uXXq._adb-tls-connect._tcp device product:foo transport_id:3
+emulator-5554         unauthorized usb:2-1 transport_id:4
+0123456789ABCDEF      offline usb:3-1 transport_id:5
+????????????          no permissions (user in plugdev group; are your udev rules wrong?); see [http://developer.android.com/tools/device.html]

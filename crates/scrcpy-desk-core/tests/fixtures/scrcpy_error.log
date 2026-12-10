@@ -1,0 +1,6 @@
+scrcpy 5.0.1 <https://github.com/Genymobile/scrcpy>
+INFO: ADB device found
+INFO: Rendering video stream
+ERROR: Failed to initialize video encoder
+ERROR: Could not open video stream
+WARN: audio codec not supported on device

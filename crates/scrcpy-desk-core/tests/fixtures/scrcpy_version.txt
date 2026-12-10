@@ -1,0 +1,7 @@
+scrcpy 5.0.1 <https://github.com/Genymobile/scrcpy>
+
+dependencies:
+ - SDL: 3.2.10
+ - libavcodec: 61.19.100
+ - libavformat: 61.7.100
+ - libavutil: 59.39.100

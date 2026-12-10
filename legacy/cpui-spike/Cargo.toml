@@ -1,0 +1,11 @@
+[package]
+name = "cpui-spike"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+cpui = "0.2"
+tray-icon = "0.21"
+global-hotkey = "0.6"
