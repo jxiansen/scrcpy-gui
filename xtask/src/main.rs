@@ -129,7 +129,9 @@ fn dist() -> ExitCode {
         .is_ok_and(|s| s.success());
     if packager_ok && cfg!(windows) {
         let mut c = Command::new("cargo");
-        c.args(["packager", "--formats", "nsis"])
+        // --release matters: without it cargo-packager builds the debug
+        // profile, which carries a console subsystem (black window).
+        c.args(["packager", "--release", "--formats", "nsis"])
             .current_dir("crates/scrcpy-desk");
         let code = run(&mut c);
         if code == ExitCode::SUCCESS {

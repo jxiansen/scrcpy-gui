@@ -38,16 +38,25 @@ pub fn root_options(appearance: Appearance) -> Options {
         .themes(theme::light(), theme::dark())
 }
 
+/// Brand glyph (256×256 PNG, same artwork as the .ico/tray icon) used as
+/// the window/taskbar icon so the running app never falls back to a
+/// generic window icon.
+static APP_ICON_PNG: &[u8] = include_bytes!("../icons/app-icon.png");
+
 /// Options for the main window, opened on the first `update` or by the tray.
 pub fn window_options(appearance: Appearance, window: Option<&WindowConfig>) -> Options {
     let (width, height) = window
         .and_then(WindowConfig::size)
         .unwrap_or((MAIN_WIDTH as f32, MAIN_HEIGHT as f32));
-    Options::new("Scrcpy Desk")
+    let mut options = Options::new("Scrcpy Desk")
         .size(width, height)
         .min_size(MAIN_MIN_WIDTH, MAIN_MIN_HEIGHT)
         .appearance(appearance)
-        .themes(theme::light(), theme::dark())
+        .themes(theme::light(), theme::dark());
+    if let Ok(icon) = cpui::Bitmap::from_png(APP_ICON_PNG) {
+        options = options.icon(icon);
+    }
+    options
 }
 
 /// The persisted file plus the debounce state (scheme §4.5).
