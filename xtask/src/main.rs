@@ -128,8 +128,17 @@ fn dist() -> ExitCode {
         .status()
         .is_ok_and(|s| s.success());
     if packager_ok && cfg!(windows) {
+        // cargo-packager only packages what is already in target/release, so
+        // the release binary is built first: without this the installer
+        // silently ships the previous build.
+        let mut build = cargo();
+        build.args(["build", "--release", "-p", "scrcpy-desk"]);
+        let code = run(&mut build);
+        if code != ExitCode::SUCCESS {
+            return code;
+        }
         let mut c = Command::new("cargo");
-        // --release matters: without it cargo-packager builds the debug
+        // --release matters: without it cargo-packager packages the debug
         // profile, which carries a console subsystem (black window).
         c.args(["packager", "--release", "--formats", "nsis"])
             .current_dir("crates/scrcpy-desk");
