@@ -112,6 +112,12 @@ pub struct Device {
     /// so the session card summarizes what is actually running, not later
     /// draft edits. `None` when no session has been started.
     pub session_draft: Option<Draft>,
+    /// When a recording toggle was requested. A toggle restarts the session,
+    /// so the button stays busy until the supervisor confirms the relaunch
+    /// (or the session ends).
+    pub recording_pending_since: Option<Instant>,
+    /// When a screenshot was requested; cleared by its saved/failed event.
+    pub screenshot_pending_since: Option<Instant>,
 }
 
 impl Device {
@@ -134,6 +140,8 @@ impl Device {
             generation: 0,
             session: None,
             session_draft: None,
+            recording_pending_since: None,
+            screenshot_pending_since: None,
         }
     }
 
@@ -1141,6 +1149,14 @@ pub struct ToolStatus {
     pub adb_running: bool,
 }
 
+impl ToolStatus {
+    /// Whether adb was found at all. A screenshot only needs adb, so "tools
+    /// ready" (scrcpy *and* adb) is too strict a gate for it.
+    pub fn adb_found(&self) -> bool {
+        self.adb != crate::tools::NOT_FOUND
+    }
+}
+
 /// What closing the last window does (scheme §4.4/§4.5).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CloseBehavior {
@@ -1240,9 +1256,12 @@ pub struct DeskState {
     pub restart_adb_confirm: bool,
     /// Same two-step pattern for clearing the console logs.
     pub clear_logs_confirm: bool,
-    /// First press on the window close button while sessions run arms the
-    /// quit; the toast explains, the second press really quits.
-    pub quit_armed: bool,
+    /// The window-close confirmation is showing: with sessions running, a
+    /// close asks first instead of killing them on a double click.
+    pub quit_confirm_open: bool,
+    /// The user chose "Stop and quit" in that dialog; the next close request
+    /// really quits.
+    pub quit_confirmed: bool,
     /// Whether the pairing dialog was shown on the last frame; a pairing
     /// result that lands while it is closed becomes a toast instead of
     /// vanishing behind an Escape.
@@ -1251,6 +1270,12 @@ pub struct DeskState {
     /// disclosure); session-only view state, never persisted.
     pub behavior_open: bool,
     pub recording_open: bool,
+    /// The camera mode's expert options (ID, high-speed, torch, zoom) are
+    /// folded away until asked for; session-only view state, never persisted.
+    pub camera_advanced_open: bool,
+    /// A first click on "Reset to defaults" arms this; the second click is
+    /// the confirmation, because the tuned draft cannot be undone.
+    pub reset_confirm: bool,
     /// One-line tool-download progress for the status bar, while the
     /// pinned scrcpy download runs; cleared once the tools report ready.
     pub tools_download: Option<String>,
@@ -1329,7 +1354,7 @@ impl DeskState {
             pairing: PairingDraft::default(),
             logs,
             route: Route::Device,
-            console_open: true,
+            console_open: false,
             console_height: CONSOLE_HEIGHT,
             console_filter: LogFilter::All,
             console_follow: true,
@@ -1352,10 +1377,13 @@ impl DeskState {
             refreshing_since: None,
             restart_adb_confirm: false,
             clear_logs_confirm: false,
-            quit_armed: false,
+            quit_confirm_open: false,
+            quit_confirmed: false,
             pairing_dialog_open: false,
             behavior_open: false,
             recording_open: false,
+            camera_advanced_open: false,
+            reset_confirm: false,
             tools_download: None,
             last_forgotten: None,
             next_log_seq: 0,
@@ -1382,7 +1410,7 @@ impl DeskState {
             pairing: PairingDraft::default(),
             logs: Vec::new(),
             route: Route::Device,
-            console_open: true,
+            console_open: false,
             console_height: CONSOLE_HEIGHT,
             console_filter: LogFilter::All,
             console_follow: true,
@@ -1405,10 +1433,13 @@ impl DeskState {
             refreshing_since: None,
             restart_adb_confirm: false,
             clear_logs_confirm: false,
-            quit_armed: false,
+            quit_confirm_open: false,
+            quit_confirmed: false,
             pairing_dialog_open: false,
             behavior_open: false,
             recording_open: false,
+            camera_advanced_open: false,
+            reset_confirm: false,
             tools_download: None,
             last_forgotten: None,
             next_log_seq: 0,
@@ -1555,13 +1586,21 @@ impl DeskState {
     /// supervisor's `Recording` event later repeats the same value, which
     /// the reducer accepts idempotently (a stop in between bumps the
     /// generation and makes the late event stale).
-    pub fn request_recording(&mut self, key: &DeviceKey) -> Option<Command> {
-        let device = self.device(key)?;
-        if !device.is_running() {
+    ///
+    /// The toggle restarts the session, so the device stays marked busy until
+    /// that confirmation lands: the button says so instead of pretending the
+    /// mirror window never blinked.
+    pub fn request_recording(&mut self, key: &DeviceKey, now: Instant) -> Option<Command> {
+        let (generation, on) = {
+            let device = self.device(key)?;
+            if !device.is_running() {
+                return None;
+            }
+            (device.generation, !device.is_recording())
+        };
+        if self.recording_pending(key, now) {
             return None;
         }
-        let generation = device.generation;
-        let on = !device.is_recording();
         apply(
             self,
             AppEvent::Recording {
@@ -1570,12 +1609,83 @@ impl DeskState {
                 on,
             },
         );
+        // Set after the optimistic event, so that one does not read as the
+        // supervisor's confirmation and clear the mark again.
+        self.device_mut(key)?.recording_pending_since = Some(now);
         Some(Command::SetRecording {
             key: key.clone(),
             generation,
             on,
             path: self.draft.record_path.clone(),
         })
+    }
+
+    /// Whether a recording toggle is still restarting the session. A
+    /// confirmation that never arrives (a request the supervisor dropped as
+    /// stale) must not wedge the button, so the wait goes stale on its own.
+    pub fn recording_pending(&mut self, key: &DeviceKey, now: Instant) -> bool {
+        let Some(device) = self.device_mut(key) else {
+            return false;
+        };
+        match device.recording_pending_since {
+            Some(since) if now.saturating_duration_since(since) <= PENDING_STALE => true,
+            Some(_) => {
+                device.recording_pending_since = None;
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// Ask for one screenshot of a ready device, at most one in flight: a
+    /// second click while the first capture runs is a no-op instead of a
+    /// second file.
+    pub fn request_screenshot(&mut self, key: &DeviceKey, now: Instant) -> Option<Command> {
+        if self.device(key)?.health != Health::Ready || self.screenshot_pending(key, now) {
+            return None;
+        }
+        self.device_mut(key)?.screenshot_pending_since = Some(now);
+        Some(Command::Screenshot { key: key.clone() })
+    }
+
+    /// Whether a screenshot of `key` is still being captured.
+    pub fn screenshot_pending(&mut self, key: &DeviceKey, now: Instant) -> bool {
+        let Some(device) = self.device_mut(key) else {
+            return false;
+        };
+        match device.screenshot_pending_since {
+            Some(since) if now.saturating_duration_since(since) <= PENDING_STALE => true,
+            Some(_) => {
+                device.screenshot_pending_since = None;
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// Clears a failed session so the row reads as ready again. A failed
+    /// session has no process left to stop, and nothing else retires it.
+    pub fn dismiss_failure(&mut self, key: &DeviceKey) -> bool {
+        let Some(device) = self.device_mut(key) else {
+            return false;
+        };
+        if device.failure().is_none() {
+            return false;
+        }
+        device.session = None;
+        device.recording_pending_since = None;
+        device.screenshot_pending_since = None;
+        true
+    }
+
+    /// Puts the launch settings back to their defaults. The recording folder
+    /// still comes from Settings, which owns it.
+    pub fn reset_draft(&mut self) {
+        self.draft = Draft {
+            record_path: self.settings.record_dir.clone(),
+            ..Draft::default()
+        };
+        self.reset_confirm = false;
     }
 
     /// Ask for a device-list refresh, at most one in flight: repeat clicks
@@ -1736,6 +1846,10 @@ pub enum UpdateStatus {
     Unavailable { reason: String },
 }
 
+/// How long a requested recording toggle or screenshot may stay unconfirmed
+/// before the UI stops waiting for an answer that is not coming.
+const PENDING_STALE: Duration = Duration::from_secs(15);
+
 /// The console pane's default height in logical pixels: a 36 px header, a
 /// rule and eight 20 px log rows (scheme §3.2).
 pub const CONSOLE_HEIGHT: f32 = 206.0;
@@ -1852,6 +1966,12 @@ pub enum AppEvent {
     ScreenshotFailed {
         key: DeviceKey,
         message: String,
+    },
+    /// `adb kill-server` + `start-server` finished; `detail` is the failing
+    /// step's line and empty on success.
+    AdbRestarted {
+        ok: bool,
+        detail: String,
     },
     /// Tool discovery / version result for the chrome and Diagnostics.
     Tools(ToolStatus),
@@ -1987,6 +2107,8 @@ pub fn apply(state: &mut DeskState, event: AppEvent) {
                     incoming.generation = existing.generation;
                     incoming.session = existing.session.clone();
                     incoming.session_draft = existing.session_draft.clone();
+                    incoming.recording_pending_since = existing.recording_pending_since;
+                    incoming.screenshot_pending_since = existing.screenshot_pending_since;
                 }
                 merged.push(incoming);
             }
@@ -2117,6 +2239,26 @@ pub fn apply(state: &mut DeskState, event: AppEvent) {
                 state.tools_download = None;
             }
         }
+        AppEvent::AdbRestarted { ok, detail } => {
+            // The restart has no other visible effect: the device list comes
+            // back by itself, so the outcome needs a toast of its own.
+            let locale = state.settings.locale;
+            let title = match ok {
+                true => Msg::ToastAdbRestarted,
+                false => Msg::ToastAdbRestartFailed,
+            };
+            push_notice(
+                state,
+                Notice::Message {
+                    title: i18n::t(locale, title).to_string(),
+                    description: match ok {
+                        true => String::new(),
+                        false => detail,
+                    },
+                    danger: !ok,
+                },
+            );
+        }
         AppEvent::Select(key) => {
             if state.devices.iter().any(|device| device.key == key) {
                 select_device(state, Some(key));
@@ -2149,6 +2291,7 @@ pub fn apply(state: &mut DeskState, event: AppEvent) {
             }
             device.generation = generation;
             device.session_draft = Some(frozen);
+            device.recording_pending_since = None;
             device.session = Some(Session {
                 phase: Phase::Starting { since: at },
             });
@@ -2177,12 +2320,19 @@ pub fn apply(state: &mut DeskState, event: AppEvent) {
                     recording: false,
                 },
             });
+            device.recording_pending_since = None;
         }
-        AppEvent::ScreenshotSaved { path, .. } => {
+        AppEvent::ScreenshotSaved { key, path } => {
+            if let Some(device) = state.device_mut(&key) {
+                device.screenshot_pending_since = None;
+            }
             state.last_screenshot = Some(path.clone());
             push_notice(state, Notice::ScreenshotSaved { path });
         }
-        AppEvent::ScreenshotFailed { message, .. } => {
+        AppEvent::ScreenshotFailed { key, message } => {
+            if let Some(device) = state.device_mut(&key) {
+                device.screenshot_pending_since = None;
+            }
             push_notice(state, Notice::ScreenshotFailed { message });
         }
         AppEvent::StartFailed {
@@ -2208,6 +2358,7 @@ pub fn apply(state: &mut DeskState, event: AppEvent) {
                     message: message.clone(),
                 },
             });
+            device.recording_pending_since = None;
             push_notice(state, Notice::SessionFailed { key, message });
         }
         AppEvent::StopFailed {
@@ -2235,6 +2386,7 @@ pub fn apply(state: &mut DeskState, event: AppEvent) {
                     message: message.clone(),
                 },
             });
+            device.recording_pending_since = None;
             push_notice(state, Notice::SessionFailed { key, message });
         }
         AppEvent::StopRequested {
@@ -2249,6 +2401,7 @@ pub fn apply(state: &mut DeskState, event: AppEvent) {
                 return;
             }
             device.generation = generation;
+            device.recording_pending_since = None;
             device.session = Some(Session {
                 phase: Phase::Stopping { since: at },
             });
@@ -2262,9 +2415,10 @@ pub fn apply(state: &mut DeskState, event: AppEvent) {
             }
             // Idempotent: a late duplicate is a no-op.
             device.session = None;
+            device.recording_pending_since = None;
             if state.running_count() == 0 {
-                // Nothing left to protect: both armed confirmations lapse.
-                state.quit_armed = false;
+                // Nothing left to protect: both confirmations lapse.
+                state.quit_confirm_open = false;
                 state.restart_adb_confirm = false;
             }
         }
@@ -2273,17 +2427,37 @@ pub fn apply(state: &mut DeskState, event: AppEvent) {
             generation,
             on,
         } => {
-            let Some(device) = state.device_mut(&key) else {
-                return;
+            let confirmed = {
+                let Some(device) = state.device_mut(&key) else {
+                    return;
+                };
+                if generation != device.generation {
+                    return;
+                }
+                if let Some(Session {
+                    phase: Phase::Running { recording, .. },
+                }) = &mut device.session
+                {
+                    *recording = on;
+                }
+                // A mark here means the request is still out, so this event is
+                // the supervisor's confirmation, not the optimistic one.
+                device.recording_pending_since.take().is_some()
             };
-            if generation != device.generation {
-                return;
-            }
-            if let Some(Session {
-                phase: Phase::Running { recording, .. },
-            }) = &mut device.session
-            {
-                *recording = on;
+            if confirmed {
+                let locale = state.settings.locale;
+                let title = match on {
+                    true => Msg::ToastRecordingStarted,
+                    false => Msg::ToastRecordingStopped,
+                };
+                push_notice(
+                    state,
+                    Notice::Message {
+                        title: i18n::t(locale, title).to_string(),
+                        description: String::new(),
+                        danger: false,
+                    },
+                );
             }
         }
         AppEvent::UpdateChecked(status) => {
@@ -3346,11 +3520,12 @@ mod tests {
     /// supervisor's later event repeats the same value idempotently.
     #[test]
     fn recording_request_flips_optimistically() {
+        let now = Instant::now();
         let mut state = fixture();
         let key = key();
         assert!(!state.device(&key).unwrap().is_recording());
 
-        let command = state.request_recording(&key).expect("record command");
+        let command = state.request_recording(&key, now).expect("record command");
         match command {
             Command::SetRecording { on, .. } => assert!(on),
             other => panic!("expected SetRecording, got {other:?}"),
@@ -3359,6 +3534,195 @@ mod tests {
             state.device(&key).unwrap().is_recording(),
             "the button must not wait out the recording restart"
         );
+        assert!(
+            state.notices.is_empty(),
+            "the request itself is not the confirmation"
+        );
+    }
+
+    /// The toggle restarts the session, so the device stays busy until the
+    /// supervisor confirms the relaunch: a second click meanwhile is a no-op,
+    /// the confirmation says so in a toast, and a confirmation that never
+    /// comes goes stale instead of wedging the button.
+    #[test]
+    fn recording_toggle_waits_for_the_supervisor() {
+        let now = Instant::now();
+        let mut state = fixture();
+        let key = key();
+        let generation = state.device(&key).unwrap().generation;
+
+        assert!(state.request_recording(&key, now).is_some());
+        assert!(state.recording_pending(&key, now));
+        assert!(state.request_recording(&key, now).is_none(), "second click");
+
+        apply(
+            &mut state,
+            AppEvent::Recording {
+                key: key.clone(),
+                generation,
+                on: true,
+            },
+        );
+        assert!(!state.recording_pending(&key, now));
+        assert!(matches!(
+            state.notices.last(),
+            Some(Notice::Message { danger: false, .. })
+        ));
+
+        // The session ending clears the wait too.
+        assert!(state.request_recording(&key, now).is_some());
+        apply(
+            &mut state,
+            AppEvent::Stopped {
+                key: key.clone(),
+                generation,
+            },
+        );
+        assert!(!state.recording_pending(&key, now));
+
+        let mut dropped = fixture();
+        assert!(dropped.request_recording(&key, now).is_some());
+        assert!(dropped.recording_pending(&key, now + Duration::from_secs(14)));
+        assert!(
+            !dropped.recording_pending(&key, now + Duration::from_secs(16)),
+            "stale"
+        );
+        assert!(
+            dropped
+                .request_recording(&key, now + Duration::from_secs(16))
+                .is_some()
+        );
+    }
+
+    /// One screenshot at a time: a second click while the first capture runs
+    /// would write a second file, and the button stays busy until an answer.
+    #[test]
+    fn screenshot_is_single_flight() {
+        let now = Instant::now();
+        let mut state = fixture();
+        let key = key();
+        assert!(state.request_screenshot(&key, now).is_some());
+        assert!(state.screenshot_pending(&key, now));
+        assert!(
+            state.request_screenshot(&key, now).is_none(),
+            "second click"
+        );
+
+        apply(
+            &mut state,
+            AppEvent::ScreenshotSaved {
+                key: key.clone(),
+                path: String::from("shot.png"),
+            },
+        );
+        assert!(!state.screenshot_pending(&key, now));
+        assert!(state.request_screenshot(&key, now).is_some());
+
+        apply(
+            &mut state,
+            AppEvent::ScreenshotFailed {
+                key: key.clone(),
+                message: String::from("adb: device offline"),
+            },
+        );
+        assert!(!state.screenshot_pending(&key, now));
+
+        // A device that is not ready cannot be captured at all.
+        let idle = DeviceKey("PX7DEMO01".into());
+        if let Some(device) = state.device_mut(&idle) {
+            device.health = Health::Unauthorized;
+        }
+        assert!(state.request_screenshot(&idle, now).is_none());
+
+        // An answer that never comes goes stale.
+        assert!(state.request_screenshot(&key, now).is_some());
+        assert!(!state.screenshot_pending(&key, now + Duration::from_secs(16)));
+    }
+
+    /// A failed session has nothing left to stop, so it can be dismissed
+    /// instead of staying red until the next start.
+    #[test]
+    fn a_failed_session_can_be_dismissed() {
+        let now = Instant::now();
+        let mut state = fixture();
+        let key = DeviceKey("PX7DEMO01".into());
+        let generation = start(&mut state, &key, now);
+        apply(
+            &mut state,
+            AppEvent::StartFailed {
+                key: key.clone(),
+                generation,
+                message: String::from("server push failed"),
+            },
+        );
+        assert_eq!(state.device(&key).unwrap().status(), DeviceStatus::Failed);
+        assert!(state.dismiss_failure(&key));
+        assert_eq!(state.device(&key).unwrap().status(), DeviceStatus::Ready);
+        assert!(!state.dismiss_failure(&key), "nothing left to dismiss");
+        assert!(!state.dismiss_failure(&DeviceKey("nope".into())));
+    }
+
+    /// Resetting the launch settings keeps the recording folder, which
+    /// Settings owns, and disarms its own confirmation.
+    #[test]
+    fn reset_draft_keeps_the_recording_folder() {
+        let mut state = fixture();
+        state.draft.preset = Preset::Smooth;
+        state.draft.turn_screen_off = true;
+        state.draft.record = true;
+        state.reset_confirm = true;
+
+        state.reset_draft();
+
+        let expected = Draft {
+            record_path: state.settings.record_dir.clone(),
+            ..Draft::default()
+        };
+        assert_eq!(state.draft, expected);
+        assert!(!state.reset_confirm);
+    }
+
+    /// The adb restart has no other visible effect, so its outcome is queued
+    /// as a toast: the log alone is invisible with the console folded away.
+    #[test]
+    fn adb_restart_outcome_is_queued_as_a_notice() {
+        let mut state = fixture();
+        apply(
+            &mut state,
+            AppEvent::AdbRestarted {
+                ok: true,
+                detail: String::new(),
+            },
+        );
+        assert!(matches!(
+            state.notices.last(),
+            Some(Notice::Message { danger: false, .. })
+        ));
+
+        apply(
+            &mut state,
+            AppEvent::AdbRestarted {
+                ok: false,
+                detail: String::from("kill-server: exit 1"),
+            },
+        );
+        assert!(matches!(
+            state.notices.last(),
+            Some(Notice::Message {
+                danger: true,
+                description,
+                ..
+            }) if description == "kill-server: exit 1"
+        ));
+    }
+
+    /// The console starts folded away: on a short window an open log pane
+    /// pushes the launch settings off the first screen, and a first run has
+    /// nothing to show in it.
+    #[test]
+    fn the_console_starts_collapsed() {
+        assert!(!DeskState::blank().console_open);
+        assert!(!fixture().console_open);
     }
 
     /// One refresh and one update check at a time; both lanes free up when

@@ -51,6 +51,8 @@ pub const STAGING_DIR: &str = ".tmp";
 pub const SERVER_FILE: &str = "scrcpy-server";
 /// Version probes may not hang the first frame.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+/// What [`probe`] reports for a tool it did not find at all.
+pub const NOT_FOUND: &str = "not found";
 
 /// Where the tools were found.
 #[derive(Clone, Debug, Default)]
@@ -627,11 +629,11 @@ pub fn install_pinned_release(
 pub async fn probe(tools: &Tools, adb_running: bool) -> ToolStatus {
     let scrcpy = match tools.scrcpy.as_deref() {
         Some(path) => probe_scrcpy(path).await,
-        None => String::from("not found"),
+        None => String::from(NOT_FOUND),
     };
     let adb = match tools.adb.as_deref() {
         Some(path) => probe_adb(path).await,
-        None => String::from("not found"),
+        None => String::from(NOT_FOUND),
     };
     ToolStatus {
         scrcpy,

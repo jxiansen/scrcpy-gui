@@ -2355,6 +2355,10 @@ async fn restart_adb(
             "adb",
             "restart adb needs adb, which was not found",
         );
+        bus.event(AppEvent::AdbRestarted {
+            ok: false,
+            detail: String::from("adb was not found"),
+        });
         return;
     };
     bus.log(
@@ -2363,6 +2367,7 @@ async fn restart_adb(
         "restarting adb: kill-server, then start-server",
     );
     let guard = gate.lock().await;
+    let mut failure = None;
     for (args, label) in [
         (adb_args::kill_server_args(), "kill-server"),
         (adb_args::start_server_args(), "start-server"),
@@ -2376,20 +2381,31 @@ async fn restart_adb(
                     bus.log(LogLevel::Info, "adb", format!("{label}: {detail}"));
                 }
             }
-            Err(error) => bus.log(
-                LogLevel::Error,
-                "adb",
-                format!("{label} failed: {}", to_single_line(&error)),
-            ),
+            Err(error) => {
+                let line = to_single_line(&error);
+                bus.log(LogLevel::Error, "adb", format!("{label} failed: {line}"));
+                failure = Some(format!("{label}: {line}"));
+            }
         }
     }
     drop(guard);
     refresh.notify_waiters();
-    bus.log(
-        LogLevel::Info,
-        "adb",
-        "adb server restarted; other adb clients were interrupted",
-    );
+    // The outcome reaches the user as a toast: the device list refills by
+    // itself, so nothing else on screen would say whether this worked.
+    match failure {
+        None => {
+            bus.log(
+                LogLevel::Info,
+                "adb",
+                "adb server restarted; other adb clients were interrupted",
+            );
+            bus.event(AppEvent::AdbRestarted {
+                ok: true,
+                detail: String::new(),
+            });
+        }
+        Some(detail) => bus.event(AppEvent::AdbRestarted { ok: false, detail }),
+    }
 }
 
 // ---------------------------------------------------------------------------
