@@ -1502,8 +1502,10 @@ impl DeskState {
     /// The diagnostics report text, for `Copy report`.
     pub fn report(&self, now: Instant, backend: &str) -> String {
         let mut out = format!(
-            "Scrcpy Desk 0.1.0 ({backend})\nscrcpy {} · adb {}\n",
-            self.tools.scrcpy, self.tools.adb
+            "Scrcpy Desk {} ({backend})\nscrcpy {} · adb {}\n",
+            env!("CARGO_PKG_VERSION"),
+            self.tools.scrcpy,
+            self.tools.adb
         );
         out.push_str(&format!("devices: {}\n", self.devices.len()));
         for device in &self.devices {
