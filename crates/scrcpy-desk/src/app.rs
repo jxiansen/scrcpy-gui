@@ -296,7 +296,17 @@ impl DeskApp {
         self.save
             .observe(current, now, &mut |text| message = Some(text));
         if let Some(text) = message {
-            self.log(LogLevel::Warn, "config", text);
+            self.log(LogLevel::Warn, "config", text.clone());
+            // A failed save is invisible otherwise: the console may be closed.
+            let locale = self.state.settings.locale;
+            push_notice(
+                &mut self.state,
+                Notice::Message {
+                    title: t(locale, Msg::ToastSaveFailed).to_string(),
+                    description: text,
+                    danger: true,
+                },
+            );
         }
     }
 
@@ -529,6 +539,16 @@ impl DeskApp {
                 "hotkey",
                 format!("Recentered the mirror window of {}", key.0),
             );
+            // The window moved on another screen: say so here too, the hotkey
+            // is often pressed with this window in the background.
+            push_notice(
+                &mut self.state,
+                Notice::Message {
+                    title: t(locale, Msg::ToastRecentered).to_string(),
+                    description: key.0.clone(),
+                    danger: false,
+                },
+            );
         } else {
             self.log(
                 LogLevel::Warn,
@@ -621,7 +641,7 @@ impl App for DeskApp {
         // closed, where `ui` does not run.
         self.drain();
         if self.state.running_count() == 0 {
-            self.state.quit_armed = false;
+            self.state.quit_confirm_open = false;
         }
         // Startup and every endpoint change (pairing, forget) reach the
         // supervisor before the next frame (scheme §3.4).
@@ -689,23 +709,13 @@ impl App for DeskApp {
 
     fn close_requested(&mut self, _window: Window) -> bool {
         // Closing the window quits and stops every running mirror. With
-        // sessions up, the first press only warns (and stays open); the
-        // second press within the same run is the confirmation. The arm
-        // lapses on its own once nothing is running any more.
+        // sessions up, the close opens a confirmation dialog instead: a
+        // double click on the title bar must not kill them.
         if self.state.settings.close_behavior == CloseBehavior::Quit
             && self.state.running_count() > 0
-            && !self.state.quit_armed
+            && !self.state.quit_confirmed
         {
-            self.state.quit_armed = true;
-            let locale = self.state.settings.locale;
-            push_notice(
-                &mut self.state,
-                Notice::Message {
-                    title: t(locale, Msg::CloseStopsSessions).to_string(),
-                    description: String::new(),
-                    danger: true,
-                },
-            );
+            self.state.quit_confirm_open = true;
             self.log(
                 LogLevel::Warn,
                 "desk",
@@ -766,7 +776,7 @@ mod tests {
         let mut errors = Vec::new();
 
         let mut changed = config.clone();
-        changed.app.console_open = false;
+        changed.app.hotkey = false;
         save.observe(changed.clone(), start, &mut |error| errors.push(error));
         assert!(save.pending().is_some());
         assert!(!path.exists());
@@ -809,6 +819,21 @@ mod tests {
         config.apply(&mut state);
         assert_eq!(state.settings, app.state.settings);
         assert!(!state.console_open);
+    }
+
+    /// Closing with sessions running asks first: the first close request is
+    /// refused and raises the confirmation, and only a confirmed one quits.
+    #[test]
+    fn closing_with_sessions_asks_first() {
+        let mut app = app();
+        assert_eq!(app.state.running_count(), 1);
+
+        assert!(!app.close_requested(Window::MAIN));
+        assert!(app.state.quit_confirm_open);
+        assert!(!app.state.quit_confirmed);
+
+        app.state.quit_confirmed = true;
+        assert!(app.close_requested(Window::MAIN));
     }
 
     #[test]

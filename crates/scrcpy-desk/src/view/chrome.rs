@@ -162,6 +162,9 @@ pub fn device_rail(
                                     .w_fill()
                                     .rounded(theme.radius)
                                     .bg(if is_selected { theme.muted } else { clear })
+                                    // A row that lights up under the pointer
+                                    // reads as clickable before the first click.
+                                    .hover(|style| style.bg(theme.muted))
                                     .children_with_response(|ui| {
                                         // The accent bar carries the selection; the
                                         // tint alone is invisible on a white rail.
@@ -211,8 +214,10 @@ pub fn device_rail(
                         }
                         if devices.is_empty() {
                             ui.column().w_fill().p(8).gap(4).children(|ui| {
+                                // The main area carries the hint and the
+                                // first-run checklist; the rail only says
+                                // that the list is empty.
                                 ui.text(t(locale, Msg::NoDevices)).text_sm().font_bold();
-                                ui.text(t(locale, Msg::NoDevicesHint)).text_sm().muted();
                             });
                         }
                     });
@@ -386,13 +391,16 @@ fn compact_rail(
     let locale = state.settings.locale;
     let mut refresh = false;
     let mut open_pairing = false;
+    let mut connect: Option<String> = None;
+    let mut disconnect: Option<String> = None;
+    let mut forget: Option<String> = None;
     let refreshing = state.refresh_in_flight(now);
     {
         let DeskState {
             devices,
             selected,
             wireless,
-            wireless_links: _,
+            wireless_links,
             route,
             ..
         } = state;
@@ -451,13 +459,13 @@ fn compact_rail(
                                     .py(4)
                                     .rounded(theme.radius)
                                     .bg(if is_selected { theme.muted } else { clear })
+                                    .hover(|style| style.bg(theme.muted))
                                     .children_with_response(|ui| {
                                         widgets::dot(ui, 7.0, status_color);
                                         let button = ui
                                             .button(name.clone())
                                             .icon(IconName::Smartphone)
                                             .icon_only()
-                                            .small()
                                             .tooltip(tooltip.as_str());
                                         let button = match is_selected {
                                             true => button.primary(),
@@ -490,14 +498,60 @@ fn compact_rail(
 
                 widgets::rule(ui, theme.border);
                 if !wireless.is_empty() {
-                    // The wide rail's endpoint rows do not fit here; the
-                    // icon at least opens the dialog instead of being a
-                    // dead status picture (saved-endpoint management
-                    // stays in the wide rail).
+                    // The wide rail's endpoint rows do not fit here, so the
+                    // saved endpoints move into a menu: connect, disconnect
+                    // and forget stay reachable at this width. The
+                    // auto-reconnect switch stays in the wide rail.
                     ui.row().w_fill().justify_center().children(|ui| {
-                        if widgets::icon_button(ui, IconName::Wifi, t(locale, Msg::Wireless)) {
-                            open_pairing = true;
-                        }
+                        let anchor = ui
+                            .button(t(locale, Msg::Wireless))
+                            .icon(IconName::Wifi)
+                            .icon_only()
+                            .ghost()
+                            .tooltip(t(locale, Msg::Wireless))
+                            .response();
+                        ui.dropdown_menu(&anchor).children(|ui| {
+                            for endpoint in wireless.iter() {
+                                let link = wireless_links
+                                    .get(&endpoint.endpoint)
+                                    .copied()
+                                    .unwrap_or_default();
+                                let connected = link == WirelessLink::Connected;
+                                let busy = matches!(
+                                    link,
+                                    WirelessLink::Connecting | WirelessLink::Reconnecting { .. }
+                                );
+                                let action = match connected {
+                                    true => Msg::Disconnect,
+                                    false => Msg::Connect,
+                                };
+                                let shown = endpoint.shown_endpoint();
+                                if ui
+                                    .menu_item(format!("{shown} · {}", t(locale, action)))
+                                    .disabled(busy)
+                                    .clicked()
+                                {
+                                    match connected {
+                                        true => disconnect = Some(endpoint.endpoint.clone()),
+                                        false => connect = Some(endpoint.endpoint.clone()),
+                                    }
+                                }
+                                if ui
+                                    .menu_item(format!(
+                                        "{shown} · {}",
+                                        t(locale, Msg::WirelessForget)
+                                    ))
+                                    .danger()
+                                    .clicked()
+                                {
+                                    forget = Some(endpoint.endpoint.clone());
+                                }
+                            }
+                            ui.menu_separator();
+                            if ui.menu_item(t(locale, Msg::AddDevice)).clicked() {
+                                open_pairing = true;
+                            }
+                        });
                     });
                 }
                 ui.spacer();
@@ -526,6 +580,25 @@ fn compact_rail(
     }
     if refresh && let Some(command) = state.request_refresh(now) {
         commands.push(command);
+    }
+    if let Some(endpoint) = disconnect
+        && let Some(command) = state.request_wireless_disconnect(&endpoint)
+    {
+        commands.push(command);
+    }
+    if let Some(endpoint) = connect
+        && let Some(command) = state.request_wireless_connect(&endpoint)
+    {
+        commands.push(command);
+    }
+    if let Some(endpoint) = forget {
+        // Same as the wide rail: disconnect first, then drop the row. The
+        // toast's Undo is the way back at this width, where there is no room
+        // for an in-place confirmation.
+        commands.push(Command::WirelessDisconnect {
+            endpoint: endpoint.clone(),
+        });
+        state.forget_wireless(&endpoint);
     }
     if open_pairing {
         pairing::open(ui, state);
@@ -646,7 +719,9 @@ fn console_header(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Com
                 ui.checkbox(&mut state.console_follow, t(locale, Msg::Follow));
             }
             ui.spacer();
-            if !state.logs.is_empty() {
+            // Only while the log is in view: a solid red button on every
+            // page, folded console included, was the loudest thing on screen.
+            if open && !state.logs.is_empty() {
                 // Clearing is two clicks: the trash turns into its own
                 // danger confirmation (with a cancel), never a bare
                 // one-click wipe next to Copy.
@@ -723,7 +798,7 @@ pub fn status_bar(ui: &mut Ui<'_>, state: &DeskState, _backend: &'static str) {
                         ui.text(t(locale, tool_msg)).text_sm().truncate();
                     }
                 }
-                if show_details {
+                if show_details && state.tools.ready {
                     ui.text(format!(
                         "scrcpy {} · adb {}",
                         state.tools.scrcpy, state.tools.adb
@@ -745,4 +820,59 @@ pub fn status_bar(ui: &mut Ui<'_>, state: &DeskState, _backend: &'static str) {
                 // in Diagnostics / the console log instead of repeating here.
             });
     });
+}
+
+/// CPUI's key for the window-close confirmation.
+pub const QUIT_DIALOG: &str = "quit-confirm";
+
+/// The window-close confirmation (scheme §4.4).
+///
+/// `DeskApp::close_requested` has no `Ui`, so it only raises
+/// `quit_confirm_open`; this shows the dialog and reports the choice through
+/// `quit_confirmed`, which lets the next close request through. A modal beats
+/// a toast here: an accidental double click on the title bar must not stop
+/// every running mirror.
+pub fn quit_confirm(ui: &mut Ui<'_>, state: &mut DeskState) {
+    let locale = state.settings.locale;
+    if state.quit_confirm_open && !ui.is_dialog_open(QUIT_DIALOG) {
+        ui.open_dialog(QUIT_DIALOG);
+    }
+    // The last session ended while it was open: nothing left to confirm.
+    if !state.quit_confirm_open && ui.is_dialog_open(QUIT_DIALOG) {
+        ui.close_dialog(QUIT_DIALOG);
+    }
+    let shown = ui
+        .dialog(QUIT_DIALOG)
+        .title(t(locale, Msg::QuitConfirmTitle))
+        .children(|ui| {
+            widgets::note(ui, t(locale, Msg::CloseStopsSessions));
+            ui.row().w_fill().items_center().gap(8).children(|ui| {
+                ui.spacer();
+                if ui
+                    .button(t(locale, Msg::PairCancel))
+                    .small()
+                    .outline()
+                    .clicked()
+                {
+                    ui.close_dialog(QUIT_DIALOG);
+                }
+                if ui
+                    .button(t(locale, Msg::QuitConfirmStop))
+                    .small()
+                    .danger()
+                    .clicked()
+                {
+                    state.quit_confirmed = true;
+                    ui.close_dialog(QUIT_DIALOG);
+                    // The same path as the title bar's close button, now that
+                    // the user said yes.
+                    ui.request_close();
+                }
+            });
+        });
+    if shown.is_none() && !ui.is_dialog_open(QUIT_DIALOG) {
+        // Escape, the scrim or a button closed it. A frame that is merely
+        // fading in still counts as open, so this only fires on a real close.
+        state.quit_confirm_open = false;
+    }
 }

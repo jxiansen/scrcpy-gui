@@ -109,26 +109,32 @@ fn empty_state(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Comman
                 .gap_y(8)
                 .items_center()
                 .children(|ui| {
+                    // Adding a phone is the only action here that brings one
+                    // in, so it is the primary one. The list refreshes itself
+                    // every two seconds, which makes Refresh a fallback, and
+                    // "Restart adb" is pointless while adb was never found.
+                    if ui
+                        .button(t(locale, Msg::AddDevice))
+                        .icon(IconName::Plus)
+                        .small()
+                        .primary()
+                        .clicked()
+                    {
+                        pairing::open(ui, state);
+                    }
                     if ui
                         .button(t(locale, Msg::RefreshDevices))
                         .icon(IconName::Refresh)
                         .small()
-                        .primary()
-                        .disabled(state.refresh_in_flight(now))
+                        .outline()
+                        .loading(state.refresh_in_flight(now))
                         .clicked()
                         && let Some(command) = state.request_refresh(now)
                     {
                         commands.push(command);
                     }
-                    widgets::restart_adb_button(ui, state, commands);
-                    if ui
-                        .button(t(locale, Msg::PairDevice))
-                        .icon(IconName::Plus)
-                        .small()
-                        .outline()
-                        .clicked()
-                    {
-                        pairing::open(ui, state);
+                    if state.tools.adb_found() {
+                        widgets::restart_adb_button(ui, state, commands);
                     }
                     if !state.tools.ready
                         && ui
@@ -229,6 +235,11 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>,
                 state.console_open = true;
             }
             widgets::restart_adb_button(ui, state, commands);
+            // Nothing is left to stop or retry: the row reads as ready again
+            // instead of staying red until the next start.
+            if ui.button(t(locale, Msg::Dismiss)).small().ghost().clicked() {
+                state.dismiss_failure(&key);
+            }
         });
     }
 
@@ -338,64 +349,81 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>,
             }
 
             let recording = device.is_recording();
-            let record = match recording {
-                true => Msg::StopRecording,
-                false => Msg::Record,
+            let recording_pending = state.recording_pending(&key, now);
+            let screenshot_pending = state.screenshot_pending(&key, now);
+            let record = match recording_pending {
+                true => Msg::RecordingRestarting,
+                false => match recording {
+                    true => Msg::StopRecording,
+                    false => Msg::Record,
+                },
             };
+            // A disabled control owes the reason; an enabled one says what it
+            // will do, because a recording toggle restarts the session.
+            let record_hint = match recording_pending {
+                true => Msg::RecordingRestarting,
+                false if state.draft.mode == LaunchMode::Otg => Msg::RecordOtgNone,
+                false if !device.is_running() => Msg::RecordNeedsSession,
+                false => Msg::RecordRestartsHint,
+            };
+            let record_disabled =
+                recording_pending || !device.is_running() || state.draft.mode == LaunchMode::Otg;
             if ui
                 .button(t(locale, record))
                 .icon(IconName::Circle)
-                .small()
                 .outline()
-                // OTG has no picture to record (see the mode's alert).
-                .disabled(!device.is_running() || state.draft.mode == LaunchMode::Otg)
+                .loading(recording_pending)
+                .disabled(record_disabled)
+                .tooltip(t(locale, record_hint))
                 .clicked()
-                && let Some(command) = state.request_recording(&key)
+                && let Some(command) = state.request_recording(&key, now)
             {
                 commands.push(command);
             }
 
+            let screenshot_hint = match screenshot_pending {
+                true => Msg::Screenshot,
+                false if !state.tools.adb_found() => Msg::ScreenshotNeedsTools,
+                false if device.health != Health::Ready => Msg::ScreenshotNeedsReady,
+                false => Msg::Screenshot,
+            };
+            let screenshot_disabled =
+                screenshot_pending || !state.tools.adb_found() || device.health != Health::Ready;
             if ui
                 .button(t(locale, Msg::Screenshot))
                 .icon(IconName::Camera)
-                .small()
                 .outline()
-                .disabled(device.health != Health::Ready)
+                .loading(screenshot_pending)
+                .disabled(screenshot_disabled)
+                .tooltip(t(locale, screenshot_hint))
                 .clicked()
+                && let Some(command) = state.request_screenshot(&key, now)
             {
-                commands.push(Command::Screenshot { key: key.clone() });
+                commands.push(command);
             }
 
             ui.spacer();
             let more = ui
                 .button(t(locale, Msg::More))
                 .icon(IconName::More)
-                .small()
                 .ghost()
                 .response();
             ui.dropdown_menu(&more).children(|ui| {
-                // While a session runs, the session card above already
-                // carries both actions; the menu keeps only its own.
-                if device.session.is_none() {
-                    if ui.menu_item(t(locale, Msg::CopyCommand)).clicked() {
-                        copy_command(ui, locale, &device.serial, &state.draft);
-                        commands.push(Command::CopyArgs { key: key.clone() });
-                    }
-                    if ui
-                        .menu_item(t(locale, Msg::RestartApply))
-                        .disabled(!device.is_running())
-                        .clicked()
-                    {
-                        ui.toast(t(locale, Msg::ToastRestarting));
-                        commands.push(Command::RestartApply {
-                            key: key.clone(),
-                            generation: device.generation,
-                            draft: state.draft.clone(),
-                        });
-                    }
+                // The draft's command, in every state: a running session has
+                // its own copy on the session card.
+                if ui.menu_item(t(locale, Msg::CopyCommand)).clicked() {
+                    copy_command(ui, locale, &device.serial, &state.draft);
+                    commands.push(Command::CopyArgs { key: key.clone() });
                 }
-                if ui.menu_item(t(locale, Msg::OpenLogDirectory)).clicked() {
-                    commands.push(Command::OpenLogDirectory);
+                // Hidden rather than greyed out while nothing runs: a menu
+                // item that can never be chosen is a dead end.
+                if device.is_running() && ui.menu_item(t(locale, Msg::RestartApply)).clicked() {
+                    ui.toast(t(locale, Msg::ToastRestarting));
+                    commands.push(Command::RestartApply {
+                        key: key.clone(),
+                        generation: device.generation,
+                        draft: state.draft.clone(),
+                    });
                 }
             });
         });
@@ -462,10 +490,11 @@ fn session_summary(
                 ui.row().w_fill().items_center().children(|ui| {
                     widgets::section(ui, t(locale, Msg::Session));
                     ui.spacer();
+                    // This is the frozen session's command; "Copy command" in
+                    // the More menu is the draft's, for the next start.
                     if ui
-                        .button(t(locale, Msg::CopyCommand))
+                        .button(t(locale, Msg::CopySessionCommand))
                         .icon(IconName::Copy)
-                        .small()
                         .ghost()
                         .clicked()
                     {
@@ -473,13 +502,15 @@ fn session_summary(
 
                         commands.push(Command::CopyArgs { key: key.clone() });
                     }
-                    if ui
-                        .button(t(locale, Msg::RestartApply))
-                        .icon(IconName::Refresh)
-                        .small()
-                        .ghost()
-                        .disabled(!device.is_running())
-                        .clicked()
+                    // Hidden while nothing runs (a failed session included):
+                    // a greyed-out button here had nothing to act on.
+                    if device.is_running()
+                        && ui
+                            .button(t(locale, Msg::RestartApply))
+                            .icon(IconName::Refresh)
+                            .ghost()
+                            .tooltip(t(locale, Msg::RestartApplyHint))
+                            .clicked()
                     {
                         ui.toast(t(locale, Msg::ToastRestarting));
                         commands.push(Command::RestartApply {
@@ -508,30 +539,22 @@ fn session_summary(
     }
 }
 
-/// The side column: tool state, what happens next, and the recording target.
-/// It fills the wide layout; stacked, it still answers "why can't I start?".
+/// The side column: what a recording writes and where.
+///
+/// It appears only while something recording-related is worth saying. Every
+/// other "why can't I start?" answer already sits beside the button it
+/// blocks, and repeating it here made the same sentence appear twice.
 fn side_panel(
     ui: &mut Ui<'_>,
-    state: &mut DeskState,
+    state: &DeskState,
     locale: Locale,
     device: &Device,
     key: &DeviceKey,
     wide: bool,
 ) {
-    // Nothing unique to say when tools are ready, the device needs no
-    // action and no recording note applies — the status bar already
-    // covers tool state, so the whole panel steps aside.
-    let next_step = match device.health {
-        Health::Unauthorized => Some(t(locale, Msg::StatusActionAuthorize)),
-        Health::Offline => Some(t(locale, Msg::StatusActionReconnect)),
-        _ if device.is_live() => Some(t(locale, Msg::NextStartHint)),
-        _ => None,
-    };
-    if state.tools.ready
-        && next_step.is_none()
-        && !device.is_recording()
-        && !(state.draft.record && state.draft.mode != LaunchMode::Otg)
-    {
+    let recording = device.is_recording();
+    let target_note = state.draft.record && state.draft.mode != LaunchMode::Otg;
+    if !recording && !target_note {
         return;
     }
     let theme = ui.theme();
@@ -547,51 +570,13 @@ fn side_panel(
         false => panel.w_fill(),
     };
     panel.children(|ui| {
-        widgets::section(ui, t(locale, Msg::StartInfo));
         ui.row().w_fill().items_center().gap(6).children(|ui| {
-            widgets::dot(
-                ui,
-                7.0,
-                match state.tools.ready {
-                    true => theme.success,
-                    false => theme.danger,
-                },
-            );
-            let tools = match state.tools.ready {
-                true => Msg::ToolsReady,
-                false => Msg::ToolsMissing,
-            };
-            ui.text(t(locale, tools)).text_sm().font_medium();
-        });
-        if !state.tools.ready {
-            widgets::note(ui, t(locale, Msg::ToolsMissingHint));
-            if ui
-                .button(t(locale, Msg::OpenSettings))
-                .small()
-                .outline()
-                .clicked()
-            {
-                state.route = Route::Settings;
-            }
-        }
-
-        // Only state-specific next steps belong here: in the Ready/idle
-        // case the mode description under the tabs already says it.
-        if let Some(hint) = next_step {
-            widgets::rule(ui, theme.border);
-            widgets::section(ui, t(locale, Msg::NextStep));
-            widgets::note(ui, hint);
-        }
-
-        if device.is_recording() {
-            ui.row().w_fill().items_center().gap(6).children(|ui| {
+            if recording {
                 widgets::dot(ui, 7.0, theme.danger);
-                ui.text(t(locale, Msg::Recording))
-                    .text_sm()
-                    .text_color(theme.danger);
-            });
-        }
-        if state.draft.record && state.draft.mode != LaunchMode::Otg {
+            }
+            widgets::section(ui, t(locale, Msg::Recording));
+        });
+        if target_note {
             widgets::note(ui, &state.draft.record_target_note(locale, &key.0));
         }
     });
@@ -623,7 +608,27 @@ fn launch_settings(
         .border(1, theme.border)
         .rounded_md()
         .children(|ui| {
-            widgets::section(ui, t(locale, Msg::LaunchSettings));
+            ui.row().w_fill().items_center().children(|ui| {
+                widgets::section(ui, t(locale, Msg::LaunchSettings));
+                ui.spacer();
+                // Two clicks, like the other destructive controls: a tuned
+                // draft cannot be brought back.
+                let label = match state.reset_confirm {
+                    true => Msg::ConfirmResetDefaults,
+                    false => Msg::ResetDefaults,
+                };
+                let button = ui.button(t(locale, label)).small().ghost();
+                let button = match state.reset_confirm {
+                    true => button.danger(),
+                    false => button,
+                };
+                if button.clicked() {
+                    match state.reset_confirm {
+                        true => state.reset_draft(),
+                        false => state.reset_confirm = true,
+                    }
+                }
+            });
             if live {
                 // The running session keeps the draft it started with; say so
                 // where the edits are made, not only in the summary above.
@@ -871,23 +876,34 @@ fn camera_controls(
         widgets::labeled(ui, t(locale, Msg::CameraSize), |ui| {
             ui.select(&mut state.draft.camera_size, &sizes).w(150);
         });
-        widgets::labeled(ui, t(locale, Msg::CameraId), |ui| {
-            ui.text_input(&mut state.draft.camera_id)
-                .placeholder(t(locale, Msg::CameraIdHint))
-                .mono()
-                .small()
-                .w(120);
-        });
-        ui.checkbox(
-            &mut state.draft.camera_high_speed,
-            t(locale, Msg::CameraHighSpeed),
-        );
-        ui.checkbox(&mut state.draft.camera_torch, t(locale, Msg::CameraTorch));
-        widgets::labeled(ui, t(locale, Msg::CameraZoom), |ui| {
-            ui.select(&mut state.draft.camera_zoom, &camera_zoom_options(locale))
-                .w(120);
-        });
     });
+    // The explicit ID, zoom and the two capture switches are what most people
+    // never touch, so they sit one level down: the first screen keeps the two
+    // choices that pick a camera.
+    let mut advanced_open = state.camera_advanced_open;
+    ui.collapsible(t(locale, Msg::CameraAdvanced))
+        .open(&mut advanced_open)
+        .children(|ui| {
+            ui.flow().w_fill().gap_x(20).gap_y(10).children(|ui| {
+                widgets::labeled(ui, t(locale, Msg::CameraId), |ui| {
+                    ui.text_input(&mut state.draft.camera_id)
+                        .placeholder(t(locale, Msg::CameraIdHint))
+                        .mono()
+                        .small()
+                        .w(120);
+                });
+                widgets::labeled(ui, t(locale, Msg::CameraZoom), |ui| {
+                    ui.select(&mut state.draft.camera_zoom, &camera_zoom_options(locale))
+                        .w(120);
+                });
+                ui.checkbox(
+                    &mut state.draft.camera_high_speed,
+                    t(locale, Msg::CameraHighSpeed),
+                );
+                ui.checkbox(&mut state.draft.camera_torch, t(locale, Msg::CameraTorch));
+            });
+        });
+    state.camera_advanced_open = advanced_open;
 
     if state.cameras.listed {
         if state.cameras.cameras.is_empty() {

@@ -64,6 +64,9 @@ pub fn render(
     // The pairing dialog is a window-level modal; declare it after the shell
     // so it covers the whole window (scheme §3.4).
     pairing::dialog(ui, state, commands);
+    // So is the window-close confirmation, which `DeskApp::close_requested`
+    // can only ask for through the state.
+    chrome::quit_confirm(ui, state);
     // Toasts are window-level too: the reducer's queued feedback, plus the
     // buttons a toast offers.
     toast::render(ui, state, commands);

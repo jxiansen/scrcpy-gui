@@ -57,7 +57,7 @@ pub fn dialog(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command
                         if ui
                             .button(candidate.as_str())
                             .small()
-                            .ghost()
+                            .outline()
                             .disabled(state.pairing.busy)
                             .clicked()
                         {
@@ -68,19 +68,16 @@ pub fn dialog(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command
             }
 
             ui.field(t(locale, Msg::PairCode)).children(|ui| {
-                ui.row().w_fill().items_center().gap(8).children(|ui| {
-                    ui.text_input(state.pairing.code.input_mut())
-                        .mono()
-                        .small()
-                        .w(140)
-                        .max_length(6)
-                        .placeholder("000000")
-                        .disabled(state.pairing.busy);
-                    ui.text(t(locale, Msg::PairCodeHint))
-                        .text_sm()
-                        .muted()
-                        .truncate();
-                });
+                ui.text_input(state.pairing.code.input_mut())
+                    .mono()
+                    .small()
+                    .w(140)
+                    .max_length(6)
+                    .placeholder("000000")
+                    .disabled(state.pairing.busy);
+                // Beside the input this line was cut off, and the part that
+                // was lost is the one worth reading: the code is never saved.
+                widgets::note(ui, t(locale, Msg::PairCodeHint));
             });
 
             ui.separator();
@@ -93,6 +90,33 @@ pub fn dialog(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command
                     .w_fill()
                     .placeholder("192.168.1.42:39555")
                     .disabled(state.pairing.busy);
+                // The button that acts on this field sits with it, not in the
+                // dialog's button row next to "Pair", which acts on the two
+                // fields above.
+                ui.row().w_fill().children(|ui| {
+                    ui.spacer();
+                    if ui
+                        .button(t(locale, Msg::Connect))
+                        .icon(IconName::Wifi)
+                        .small()
+                        .outline()
+                        .disabled(
+                            state.pairing.busy
+                                || validate_endpoint(&state.pairing.connect_endpoint).is_err(),
+                        )
+                        .clicked()
+                    {
+                        let endpoint = state.pairing.connect_endpoint.clone();
+                        if let Some(command) = state.request_manual_connect(&endpoint) {
+                            commands.push(command);
+                            ui.toast(t(locale, Msg::ToastConnecting))
+                                .description(endpoint)
+                                .success();
+                            state.pairing.code.clear();
+                            ui.close_dialog(DIALOG);
+                        }
+                    }
+                });
             });
             if !state.connect_candidates.is_empty() {
                 ui.row().w_fill().items_center().gap(6).children(|ui| {
@@ -101,7 +125,7 @@ pub fn dialog(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command
                         if ui
                             .button(candidate.as_str())
                             .small()
-                            .ghost()
+                            .outline()
                             .disabled(state.pairing.busy)
                             .clicked()
                         {
@@ -124,29 +148,6 @@ pub fn dialog(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command
 
             ui.row().w_fill().items_center().gap(8).children(|ui| {
                 ui.spacer();
-                // A phone that is already paired needs only its debug address;
-                // connecting saves the endpoint for the reconnect loop.
-                if ui
-                    .button(t(locale, Msg::Connect))
-                    .icon(IconName::Wifi)
-                    .small()
-                    .outline()
-                    .disabled(
-                        state.pairing.busy
-                            || validate_endpoint(&state.pairing.connect_endpoint).is_err(),
-                    )
-                    .clicked()
-                {
-                    let endpoint = state.pairing.connect_endpoint.clone();
-                    if let Some(command) = state.request_manual_connect(&endpoint) {
-                        commands.push(command);
-                        ui.toast(t(locale, Msg::ToastConnecting))
-                            .description(endpoint)
-                            .success();
-                        state.pairing.code.clear();
-                        ui.close_dialog(DIALOG);
-                    }
-                }
                 let cancel = match state.pairing.result.is_some() {
                     true => Msg::PairClose,
                     false => Msg::PairCancel,

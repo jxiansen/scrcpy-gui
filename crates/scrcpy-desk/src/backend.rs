@@ -247,13 +247,17 @@ impl Backend for FakeBackend {
             }
             Command::Screenshot { key } => {
                 events.push(self.log(
-                    LogLevel::Warn,
+                    LogLevel::Info,
                     "desk",
                     format!(
-                        "Screenshot for {} is a placeholder; the real backend captures through adb",
+                        "Screenshot for {} is simulated; the real backend captures through adb",
                         key.0
                     ),
                 ));
+                // The button stays busy until an answer lands, so the demo
+                // answers the way a finished capture would.
+                let path = format!("{}-demo.png", key.0);
+                events.push(AppEvent::ScreenshotSaved { key, path });
             }
             Command::OpenFolder { path } => {
                 events.push(self.log(
@@ -382,6 +386,10 @@ impl Backend for FakeBackend {
                     "desk",
                     "Restarting adb belongs to the real supervisor; skipped in the demo",
                 ));
+                events.push(AppEvent::AdbRestarted {
+                    ok: true,
+                    detail: String::new(),
+                });
             }
             Command::RediscoverTools { .. } => {
                 events.push(self.log(

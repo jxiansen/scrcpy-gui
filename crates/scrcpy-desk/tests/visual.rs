@@ -526,6 +526,8 @@ fn short_windows_keep_the_shell_intact() {
         (900.0, 640.0),
     ] {
         let mut scene = Scene::new(Route::Device, false);
+        // The console starts folded away; this test is about the open pane.
+        scene.state.console_open = true;
         let locale = scene.state.settings.locale;
         let mut target = Offscreen::new(width, height, 1.0).expect("offscreen target");
         let context = draw(&mut scene, &mut target);
@@ -595,6 +597,8 @@ fn the_form_follows_the_mode() {
         // disclosure); open them so the inventory below counts the form.
         scene.state.behavior_open = true;
         scene.state.recording_open = true;
+        // The console's filter and follow switch are part of the inventory.
+        scene.state.console_open = true;
         let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
         let context = draw(&mut scene, &mut target);
         let nodes = nodes_of(&context);
@@ -608,11 +612,12 @@ fn the_form_follows_the_mode() {
         (9, 7),
         "the mirror form changed"
     );
-    // Five selects (no max size), three camera selects, two capture switches,
-    // plus the header's two selects.
+    // Two camera selects (the ID and zoom wait under Advanced options), the
+    // four picture selects, the audio quality, the header's two and the
+    // console's filter; the capture switches are folded away with them.
     assert_eq!(
         controls(LaunchMode::Camera),
-        (11, 9),
+        (10, 7),
         "the camera form changed"
     );
     // Only the console's filter, the header selects and the follow switch.
@@ -817,6 +822,53 @@ fn the_empty_state_guides_the_first_run() {
         button(&nodes, i18n::t(locale, i18n::Msg::OpenSettings)).is_some(),
         "missing tools have no way to Settings"
     );
+}
+
+/// With sessions running, closing the window asks first: a modal with a
+/// "Stop and quit" button, not a toast that expires before it is read.
+#[test]
+fn the_close_confirmation_draws_offscreen() {
+    let mut scene = Scene::new(Route::Device, false);
+    scene.state.quit_confirm_open = true;
+    let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+    let context = draw(&mut scene, &mut target);
+    let nodes = nodes_of(&context);
+    assert!(
+        context
+            .accessibility()
+            .nodes
+            .iter()
+            .any(|(_, node)| node.role() == Role::Dialog),
+        "the close confirmation is not in the accessibility tree"
+    );
+    let locale = scene.state.settings.locale;
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::QuitConfirmStop)).is_some(),
+        "the confirmation has no way to stop and quit"
+    );
+    assert!(scene.state.quit_confirm_open, "the dialog closed itself");
+}
+
+/// A recording toggle restarts the session, so while it waits the button
+/// says so and cannot be clicked again.
+#[test]
+fn a_pending_recording_toggle_says_it_restarts() {
+    let mut scene = Scene::new(Route::Device, false);
+    let key = DeviceKey(String::from("PIXEL8PRO"));
+    assert!(
+        scene
+            .state
+            .request_recording(&key, Instant::now())
+            .is_some(),
+        "the running demo device refuses a recording toggle"
+    );
+    let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+    let context = draw(&mut scene, &mut target);
+    let nodes = nodes_of(&context);
+    let locale = scene.state.settings.locale;
+    let pending = button(&nodes, i18n::t(locale, i18n::Msg::RecordingRestarting))
+        .expect("the pending toggle keeps its button");
+    assert!(pending.3, "the pending toggle can be clicked again");
 }
 
 /// A running session says plainly that form edits wait for the next start.

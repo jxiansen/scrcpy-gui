@@ -31,30 +31,31 @@ pub fn dot(ui: &mut Ui<'_>, size: f32, color: Color) {
 }
 
 /// Icon-only button with the text as accessible name and a tooltip.
+///
+/// Default size, not `small`: a 22 px square is a small target for the
+/// pointer, and these sit next to other controls.
 pub fn icon_button(ui: &mut Ui<'_>, icon: IconName, label: &'static str) -> bool {
     ui.button(label)
         .icon(icon)
         .icon_only()
-        .small()
         .ghost()
         .tooltip(label)
         .clicked()
 }
 
-/// Icon-only button that keeps its normal look but cannot be pressed
+/// Icon-only button that shows a spinner instead of its icon while `busy`
 /// (a refresh already in flight); the tooltip still explains it.
 pub fn icon_button_disabled(
     ui: &mut Ui<'_>,
     icon: IconName,
     label: &'static str,
-    disabled: bool,
+    busy: bool,
 ) -> bool {
     ui.button(label)
         .icon(icon)
         .icon_only()
-        .small()
         .ghost()
-        .disabled(disabled)
+        .loading(busy)
         .tooltip(label)
         .clicked()
 }
@@ -65,7 +66,6 @@ pub fn icon_button_danger(ui: &mut Ui<'_>, icon: IconName, label: &'static str) 
     ui.button(label)
         .icon(icon)
         .icon_only()
-        .small()
         .danger()
         .tooltip(label)
         .clicked()
@@ -73,12 +73,7 @@ pub fn icon_button_danger(ui: &mut Ui<'_>, icon: IconName, label: &'static str) 
 
 /// Icon-only button that shows the current route, for the compact rail.
 pub fn rail_button(ui: &mut Ui<'_>, icon: IconName, label: &'static str, active: bool) -> bool {
-    let button = ui
-        .button(label)
-        .icon(icon)
-        .icon_only()
-        .small()
-        .tooltip(label);
+    let button = ui.button(label).icon(icon).icon_only().tooltip(label);
     let button = match active {
         true => button.primary(),
         false => button.ghost(),

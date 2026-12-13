@@ -41,6 +41,9 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>)
     ui.column().w_fill().max_w(780).gap(14).children(|ui| {
         ui.heading(t(locale, Msg::Settings));
         widgets::note(ui, t(locale, Msg::SettingsHint));
+        // Appearance and language are deliberately not here; say where they
+        // are, so nobody hunts through Settings for them.
+        widgets::note(ui, t(locale, Msg::SettingsTopBarHint));
 
         ui.column()
             .w_fill()
@@ -70,13 +73,17 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>)
 
                 ui.separator();
                 widgets::section(ui, t(locale, Msg::ToolPaths));
+                let mut submitted = false;
                 ui.form().children(|ui| {
                     ui.field(t(locale, Msg::ScrcpyPath)).children(|ui| {
                         ui.row().w_fill().gap(8).children(|ui| {
-                            ui.text_input(&mut state.settings.scrcpy_path)
+                            submitted |= ui
+                                .text_input(&mut state.settings.scrcpy_path)
                                 .mono()
                                 .small()
-                                .w(400);
+                                .w(400)
+                                .response()
+                                .submitted();
                             if ui
                                 .button(t(locale, Msg::Browse))
                                 .small()
@@ -93,10 +100,13 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>)
                     });
                     ui.field(t(locale, Msg::AdbPath)).children(|ui| {
                         ui.row().w_fill().gap(8).children(|ui| {
-                            ui.text_input(&mut state.settings.adb_path)
+                            submitted |= ui
+                                .text_input(&mut state.settings.adb_path)
                                 .mono()
                                 .small()
-                                .w(400);
+                                .w(400)
+                                .response()
+                                .submitted();
                             if ui
                                 .button(t(locale, Msg::Browse))
                                 .small()
@@ -136,6 +146,14 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>)
                         });
                     });
                 });
+                widgets::note(ui, t(locale, Msg::ToolPathsApplyHint));
+                if submitted {
+                    // Enter in a path field applies it, like the button below.
+                    commands.push(Command::RediscoverTools {
+                        scrcpy_path: state.settings.scrcpy_path.clone(),
+                        adb_path: state.settings.adb_path.clone(),
+                    });
+                }
                 widgets::note(ui, t(locale, Msg::RecordDirSyncHint));
 
                 // What is actually in force right now, and the button

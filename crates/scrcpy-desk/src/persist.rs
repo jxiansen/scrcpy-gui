@@ -116,7 +116,9 @@ impl Default for AppConfig {
             language: String::from(Locale::ZhCn.tag()),
             close_behavior: CloseBehaviorSetting::Quit,
             hotkey: true,
-            console_open: true,
+            // The console is folded away until something needs it: on a short
+            // window an open log pane pushes the launch settings off-screen.
+            console_open: false,
             console_height: CONSOLE_HEIGHT,
             record_dir: default_record_dir(),
         }
