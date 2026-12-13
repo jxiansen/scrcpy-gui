@@ -92,11 +92,11 @@ There is no Python gate anymore; do not reintroduce one. New checks go into
 
 ## Known gaps (do not rediscover silently)
 
-- Pairing dialog exists and auto-connects after pairing, but there is no
-  per-endpoint auto_reconnect toggle in the UI yet, and "forget" does not
-  run `adb disconnect`.
-- Download progress has no callback (start/finish/fail log lines only);
-  a failed auto-download retries only on next launch.
+- Pairing dialog exists and auto-connects after pairing; the rail carries
+  the per-endpoint auto_reconnect toggle, and "forget" disconnects
+  (`adb disconnect`) before dropping the row.
+- Download progress reports per-MiB events to the status bar besides the
+  log lines; a failed auto-download still retries only on next launch.
 - `--no-window` recording cannot be stopped gracefully (3s then kill).
 - Recenter works via the supervisor pid table but is not real-device
   verified on multi-monitor/DPI setups.

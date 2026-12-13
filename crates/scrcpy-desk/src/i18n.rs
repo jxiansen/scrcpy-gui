@@ -307,11 +307,27 @@ pub enum Msg {
     EmptyStepStart,
     StartInfo,
     NextStep,
+    // Audit fixes: honest states for filtered lists, busy checks, armed
+    // confirmations and one-shot feedback the log used to swallow.
+    NoMatchingDevices,
+    CheckingUpdate,
+    UpdateNotConfigured,
+    UpdateFetchFailed,
+    ConfirmRestartAdb,
+    CloseStopsSessions,
+    RecenterFailed,
+    NoSessionsRunning,
+    PairBusyCloseHint,
+    RecordDirSyncHint,
+    RediscoverTools,
+    DownloadingTools,
+    WirelessForgotten,
+    Undo,
 }
 
 impl Msg {
     /// One entry per variant: the per-locale tables are indexed by `as usize`.
-    pub const COUNT: usize = 193;
+    pub const COUNT: usize = 207;
 
     /// Every variant, in declaration order. `t` indexes the table with
     /// `msg as usize`, and a test keeps this array aligned with the
@@ -510,6 +526,20 @@ impl Msg {
         Msg::EmptyStepStart,
         Msg::StartInfo,
         Msg::NextStep,
+        Msg::NoMatchingDevices,
+        Msg::CheckingUpdate,
+        Msg::UpdateNotConfigured,
+        Msg::UpdateFetchFailed,
+        Msg::ConfirmRestartAdb,
+        Msg::CloseStopsSessions,
+        Msg::RecenterFailed,
+        Msg::NoSessionsRunning,
+        Msg::PairBusyCloseHint,
+        Msg::RecordDirSyncHint,
+        Msg::RediscoverTools,
+        Msg::DownloadingTools,
+        Msg::WirelessForgotten,
+        Msg::Undo,
     ];
 }
 
@@ -906,6 +936,20 @@ fn id(msg: Msg) -> &'static str {
         Msg::EmptyStepStart => "empty-step-start",
         Msg::StartInfo => "start-info",
         Msg::NextStep => "next-step",
+        Msg::NoMatchingDevices => "no-matching-devices",
+        Msg::CheckingUpdate => "checking-update",
+        Msg::UpdateNotConfigured => "update-not-configured",
+        Msg::UpdateFetchFailed => "update-fetch-failed",
+        Msg::ConfirmRestartAdb => "confirm-restart-adb",
+        Msg::CloseStopsSessions => "close-stops-sessions",
+        Msg::RecenterFailed => "recenter-failed",
+        Msg::NoSessionsRunning => "no-sessions-running",
+        Msg::PairBusyCloseHint => "pair-busy-close-hint",
+        Msg::RecordDirSyncHint => "record-dir-sync-hint",
+        Msg::RediscoverTools => "rediscover-tools",
+        Msg::DownloadingTools => "downloading-tools",
+        Msg::WirelessForgotten => "wireless-forgotten",
+        Msg::Undo => "undo",
     }
 }
 
@@ -1105,6 +1149,20 @@ fn debug_name(msg: Msg) -> &'static str {
         Msg::EmptyStepStart => "EmptyStepStart",
         Msg::StartInfo => "StartInfo",
         Msg::NextStep => "NextStep",
+        Msg::NoMatchingDevices => "NoMatchingDevices",
+        Msg::CheckingUpdate => "CheckingUpdate",
+        Msg::UpdateNotConfigured => "UpdateNotConfigured",
+        Msg::UpdateFetchFailed => "UpdateFetchFailed",
+        Msg::ConfirmRestartAdb => "ConfirmRestartAdb",
+        Msg::CloseStopsSessions => "CloseStopsSessions",
+        Msg::RecenterFailed => "RecenterFailed",
+        Msg::NoSessionsRunning => "NoSessionsRunning",
+        Msg::PairBusyCloseHint => "PairBusyCloseHint",
+        Msg::RecordDirSyncHint => "RecordDirSyncHint",
+        Msg::RediscoverTools => "RediscoverTools",
+        Msg::DownloadingTools => "DownloadingTools",
+        Msg::WirelessForgotten => "WirelessForgotten",
+        Msg::Undo => "Undo",
     }
 }
 
@@ -1279,7 +1337,7 @@ mod tests {
     #[test]
     fn table_index_matches_variant_order() {
         assert_eq!(Msg::ALL.len(), Msg::COUNT);
-        assert_eq!(Msg::NextStep as usize + 1, Msg::COUNT);
+        assert_eq!(Msg::Undo as usize + 1, Msg::COUNT);
         for (index, msg) in Msg::ALL.iter().enumerate() {
             assert_eq!(*msg as usize, index, "{msg:?} is out of order in ALL");
         }

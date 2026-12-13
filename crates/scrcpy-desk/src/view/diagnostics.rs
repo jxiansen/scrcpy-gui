@@ -110,15 +110,7 @@ pub fn page(
                 ui.toast(t(locale, Msg::ToastReportCopied)).success();
                 commands.push(Command::CopyReport);
             }
-            if ui
-                .button(t(locale, Msg::RestartAdb))
-                .icon(IconName::Refresh)
-                .small()
-                .outline()
-                .clicked()
-            {
-                commands.push(Command::RestartAdb);
-            }
+            widgets::restart_adb_button(ui, state, commands);
             if ui
                 .button(t(locale, Msg::OpenLogDirectory))
                 .icon(IconName::FolderOpen)
@@ -133,11 +125,19 @@ pub fn page(
                 .icon(IconName::Refresh)
                 .small()
                 .outline()
+                .disabled(state.update_checking)
                 .clicked()
+                && let Some(command) = state.request_update_check()
             {
-                commands.push(Command::CheckUpdate);
+                commands.push(command);
             }
         });
+        if state.update_checking {
+            ui.row().w_fill().items_center().gap(8).children(|ui| {
+                ui.spinner();
+                ui.text(t(locale, Msg::CheckingUpdate)).text_sm().muted();
+            });
+        }
         match &state.update_status {
             Some(UpdateStatus::Available { version, url }) => {
                 widgets::kv(
@@ -150,7 +150,14 @@ pub fn page(
                 widgets::kv(ui, t(locale, Msg::UpdateUpToDate), version);
             }
             Some(UpdateStatus::Unavailable { reason }) => {
-                widgets::kv(ui, t(locale, Msg::UpdateUnavailable), reason);
+                // The supervisor reports a machine-readable code; the
+                // page owes the user the sentence behind it.
+                let text = match reason.as_str() {
+                    "not-configured" => t(locale, Msg::UpdateNotConfigured),
+                    "fetch-failed" => t(locale, Msg::UpdateFetchFailed),
+                    other => other,
+                };
+                widgets::kv(ui, t(locale, Msg::UpdateUnavailable), text);
             }
             None => {}
         }

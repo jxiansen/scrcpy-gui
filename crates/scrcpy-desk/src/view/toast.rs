@@ -9,6 +9,7 @@ use cpui::{Edges, ToastPosition, Ui};
 use crate::backend::Command;
 use crate::i18n::{Msg, t};
 use crate::state::{DeskState, Notice};
+use crate::view::pairing;
 
 cpui::actions! {
     /// What a toast's button can ask the window to do.
@@ -19,6 +20,8 @@ cpui::actions! {
         OpenLogFolder = "open-log-folder",
         /// Expand the console.
         ShowConsole = "show-console",
+        /// Bring back the wireless endpoint the last toast forgot.
+        UndoForgetWireless = "undo-forget-wireless",
     }
 }
 
@@ -65,6 +68,39 @@ pub fn render(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command
                     .danger()
                     .action(t(locale, Msg::Console), ToastAction::ShowConsole);
             }
+            Notice::Message {
+                title,
+                description,
+                danger,
+            } => {
+                let mut toast = ui.toast(title);
+                if danger {
+                    toast = toast.danger();
+                }
+                if !description.is_empty() {
+                    toast = toast.description(description);
+                }
+                drop(toast);
+            }
+            Notice::WirelessForgotten { endpoint } => {
+                ui.toast(t(locale, Msg::WirelessForgotten))
+                    .description(endpoint)
+                    .action(t(locale, Msg::Undo), ToastAction::UndoForgetWireless);
+            }
+            Notice::PairingFinished { endpoint, status } => {
+                // Only queued when the dialog was already closed; an open
+                // dialog shows the same line in place.
+                let mut toast = ui.toast(pairing::status_text(locale, status));
+                toast = match status.is_success() {
+                    true => toast.success(),
+                    false => toast.danger(),
+                };
+                toast = toast.description(endpoint);
+                if !status.is_success() {
+                    toast = toast.action(t(locale, Msg::Console), ToastAction::ShowConsole);
+                }
+                drop(toast);
+            }
         }
     }
 
@@ -78,5 +114,10 @@ pub fn render(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command
     }
     if ui.action(ToastAction::ShowConsole) {
         state.console_open = true;
+    }
+    if ui.action(ToastAction::UndoForgetWireless) {
+        // The restored endpoint rides the next synced snapshot back to
+        // the supervisor, auto-reconnect switch included.
+        state.restore_forgotten_wireless();
     }
 }

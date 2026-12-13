@@ -98,6 +98,8 @@ pub fn device_rail(
     let locale = state.settings.locale;
     let mut connect: Option<String> = None;
     let mut disconnect: Option<String> = None;
+    let mut refresh = false;
+    let refreshing = state.refresh_in_flight(now);
     let mut forget: Option<String> = None;
     let mut toggle: Option<String> = None;
     {
@@ -125,8 +127,13 @@ pub fn device_rail(
                         .font_bold()
                         .muted();
                     ui.spacer();
-                    if widgets::icon_button(ui, IconName::Refresh, t(locale, Msg::RefreshDevices)) {
-                        commands.push(Command::Refresh);
+                    if widgets::icon_button_disabled(
+                        ui,
+                        IconName::Refresh,
+                        t(locale, Msg::RefreshDevices),
+                        refreshing,
+                    ) {
+                        refresh = true;
                     }
                 });
 
@@ -221,9 +228,21 @@ pub fn device_rail(
                             }
                         }
                         if visible == 0 {
+                            // "Filtered to nothing" is not "no phone found":
+                            // the hint differs, or the search lies (the
+                            // screenshot bug this wording came from).
                             ui.column().w_fill().p(8).gap(4).children(|ui| {
-                                ui.text(t(locale, Msg::NoDevices)).text_sm().font_bold();
-                                ui.text(t(locale, Msg::NoDevicesHint)).text_sm().muted();
+                                match devices.is_empty() {
+                                    true => {
+                                        ui.text(t(locale, Msg::NoDevices)).text_sm().font_bold();
+                                        ui.text(t(locale, Msg::NoDevicesHint)).text_sm().muted();
+                                    }
+                                    false => {
+                                        ui.text(t(locale, Msg::NoMatchingDevices))
+                                            .text_sm()
+                                            .font_bold();
+                                    }
+                                }
                             });
                         }
                     });
@@ -297,9 +316,11 @@ pub fn device_rail(
                                         .text_color(color)
                                         .truncate();
                                     ui.spacer();
-                                    ui.text(t(locale, Msg::AutoReconnect)).text_sm().muted();
+                                    // The label rides on the switch itself,
+                                    // so the whole row-end control — text
+                                    // included — is the click target.
                                     let auto_switch = ui
-                                        .switch(&mut auto, "")
+                                        .switch(&mut auto, t(locale, Msg::AutoReconnect))
                                         .tooltip(t(locale, Msg::AutoReconnect))
                                         .aria_label(t(locale, Msg::AutoReconnect));
                                     if auto_switch.changed() {
@@ -354,6 +375,9 @@ pub fn device_rail(
 
     // Endpoint actions need the whole state again; the rail's field borrows
     // above end with the block.
+    if refresh && let Some(command) = state.request_refresh(now) {
+        commands.push(command);
+    }
     if let Some(endpoint) = disconnect
         && let Some(command) = state.request_wireless_disconnect(&endpoint)
     {
@@ -390,12 +414,15 @@ fn compact_rail(
 ) {
     let theme = ui.theme();
     let locale = state.settings.locale;
+    let mut refresh = false;
+    let mut open_pairing = false;
+    let refreshing = state.refresh_in_flight(now);
     {
         let DeskState {
             devices,
             selected,
             wireless,
-            wireless_links,
+            wireless_links: _,
             route,
             ..
         } = state;
@@ -409,8 +436,13 @@ fn compact_rail(
             .gap(6)
             .children(|ui| {
                 ui.row().w_fill().justify_center().children(|ui| {
-                    if widgets::icon_button(ui, IconName::Refresh, t(locale, Msg::RefreshDevices)) {
-                        commands.push(Command::Refresh);
+                    if widgets::icon_button_disabled(
+                        ui,
+                        IconName::Refresh,
+                        t(locale, Msg::RefreshDevices),
+                        refreshing,
+                    ) {
+                        refresh = true;
                     }
                 });
 
@@ -488,21 +520,14 @@ fn compact_rail(
 
                 widgets::rule(ui, theme.border);
                 if !wireless.is_empty() {
-                    let endpoints: Vec<String> = wireless
-                        .iter()
-                        .map(|endpoint| {
-                            let link = wireless_links
-                                .get(&endpoint.endpoint)
-                                .copied()
-                                .unwrap_or_default();
-                            format!("{} · {}", endpoint.shown_endpoint(), link.label(locale))
-                        })
-                        .collect();
-                    let tooltip = format!("{}: {}", t(locale, Msg::Wireless), endpoints.join(", "));
+                    // The wide rail's endpoint rows do not fit here; the
+                    // icon at least opens the dialog instead of being a
+                    // dead status picture (saved-endpoint management
+                    // stays in the wide rail).
                     ui.row().w_fill().justify_center().children(|ui| {
-                        ui.icon(IconName::Wifi)
-                            .aria_label(t(locale, Msg::Wireless))
-                            .tooltip(tooltip);
+                        if widgets::icon_button(ui, IconName::Wifi, t(locale, Msg::Wireless)) {
+                            open_pairing = true;
+                        }
                     });
                 }
                 ui.spacer();
@@ -528,6 +553,12 @@ fn compact_rail(
                     }
                 });
             });
+    }
+    if refresh && let Some(command) = state.request_refresh(now) {
+        commands.push(command);
+    }
+    if open_pairing {
+        pairing::open(ui, state);
     }
 }
 
@@ -645,10 +676,34 @@ fn console_header(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Com
                 ui.checkbox(&mut state.console_follow, t(locale, Msg::Follow));
             }
             ui.spacer();
-            if !state.logs.is_empty()
-                && widgets::icon_button(ui, IconName::Trash, t(locale, Msg::ClearLogs))
-            {
-                state.clear_logs();
+            if !state.logs.is_empty() {
+                // Clearing is two clicks: the trash turns into its own
+                // danger confirmation (with a cancel), never a bare
+                // one-click wipe next to Copy.
+                if state.clear_logs_confirm {
+                    if ui
+                        .button(t(locale, Msg::ClearLogs))
+                        .small()
+                        .danger()
+                        .clicked()
+                    {
+                        state.clear_logs();
+                    }
+                    if ui
+                        .button(t(locale, Msg::PairCancel))
+                        .small()
+                        .ghost()
+                        .clicked()
+                    {
+                        state.clear_logs_confirm = false;
+                    }
+                } else if widgets::icon_button_danger(
+                    ui,
+                    IconName::Trash,
+                    t(locale, Msg::ClearLogs),
+                ) {
+                    state.clear_logs_confirm = true;
+                }
             }
             if widgets::icon_button(ui, IconName::Copy, t(locale, Msg::Copy)) {
                 ui.copy_text(state.console_text());
@@ -683,8 +738,21 @@ pub fn status_bar(ui: &mut Ui<'_>, state: &DeskState, _backend: &'static str) {
             .items_center()
             .bg(theme.surface)
             .children(|ui| {
-                widgets::dot(ui, 7.0, tool_color);
-                ui.text(t(locale, tool_msg)).text_sm().truncate();
+                match &state.tools_download {
+                    // A first-run download is the longest wait in the app;
+                    // the status bar is always visible, so the progress
+                    // lives here instead of only in the console log.
+                    Some(text) => {
+                        ui.spinner();
+                        ui.text(format!("{}: {}", t(locale, Msg::DownloadingTools), text))
+                            .text_sm()
+                            .truncate();
+                    }
+                    None => {
+                        widgets::dot(ui, 7.0, tool_color);
+                        ui.text(t(locale, tool_msg)).text_sm().truncate();
+                    }
+                }
                 if show_details {
                     ui.text(format!(
                         "scrcpy {} · adb {}",

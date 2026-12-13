@@ -8,9 +8,9 @@
 //! Two seams live here because the UI thread is the only side that can answer
 //! them synchronously:
 //!
-//! - the tool paths saved in `config.toml` are read before discovery, so a path
-//!   typed in Settings → Tool paths takes effect on the next launch without any
-//!   extra wiring in `main.rs`;
+//! - the tool paths saved in `config.toml` are read before discovery; later
+//!   edits in Settings → Tool paths reach the supervisor live through
+//!   `Command::RediscoverTools`, and the file stays their launch-time source;
 //! - [`Backend::recenter`] reads the supervisor's pid-by-serial table and asks
 //!   `win32` to move that window.
 

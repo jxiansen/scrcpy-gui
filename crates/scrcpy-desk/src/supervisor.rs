@@ -631,6 +631,9 @@ impl Coordinator {
                     root_label
                 ),
             );
+            self.bus.event(AppEvent::DownloadProgress {
+                text: download_progress_line(asset.filename(), 0),
+            });
             self.bus.log(
                 LogLevel::Info,
                 "tools",
@@ -658,11 +661,11 @@ impl Coordinator {
                     let filename = ReleaseAsset::pinned(platform).filename().to_string();
                     let progress_bus = progress_bus.clone();
                     tool_discovery::install_pinned_release(&root, platform, move |bytes| {
-                        progress_bus.log(
-                            LogLevel::Info,
-                            "tools",
-                            download_progress_line(&filename, bytes),
-                        );
+                        let line = download_progress_line(&filename, bytes);
+                        progress_bus.log(LogLevel::Info, "tools", line.clone());
+                        // The same line drives the status bar, so a first
+                        // run shows progress without opening the console.
+                        progress_bus.event(AppEvent::DownloadProgress { text: line });
                     })
                 });
                 let tools = install
@@ -917,6 +920,24 @@ impl Coordinator {
                 let gate = self.gate.clone();
                 let refresh = self.refresh.clone();
                 tokio::spawn(restart_adb(adb, bus, gate, refresh));
+            }
+            Command::RediscoverTools {
+                scrcpy_path,
+                adb_path,
+            } => {
+                // Settings edits apply live: keep the new overrides for
+                // every later rediscovery, then look the tools up off the
+                // command loop and let `install_finished` adopt them
+                // (actors, poll loops and the version probe all follow).
+                self.overrides = ToolOverrides::from_settings(&scrcpy_path, &adb_path);
+                let overrides = self.overrides.clone();
+                let tx = self.self_tx.clone();
+                tokio::spawn(async move {
+                    let tools = tokio::task::spawn_blocking(move || overrides.discover())
+                        .await
+                        .ok();
+                    let _ = tx.send(SupervisorMsg::InstallFinished { tools });
+                });
             }
             Command::Pair { endpoint, code } => {
                 let task = pair_device(

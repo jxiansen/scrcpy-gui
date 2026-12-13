@@ -2,8 +2,9 @@
 
 use cpui::{Color, IconName, Rect, Theme, Tone, Ui};
 
-use crate::i18n::Msg;
-use crate::state::DeviceStatus;
+use crate::backend::Command;
+use crate::i18n::{Msg, t};
+use crate::state::{DeskState, DeviceStatus};
 
 /// The left rail width, in logical pixels.
 pub const RAIL_WIDTH: f32 = 252.0;
@@ -40,6 +41,36 @@ pub fn icon_button(ui: &mut Ui<'_>, icon: IconName, label: &'static str) -> bool
         .clicked()
 }
 
+/// Icon-only button that keeps its normal look but cannot be pressed
+/// (a refresh already in flight); the tooltip still explains it.
+pub fn icon_button_disabled(
+    ui: &mut Ui<'_>,
+    icon: IconName,
+    label: &'static str,
+    disabled: bool,
+) -> bool {
+    ui.button(label)
+        .icon(icon)
+        .icon_only()
+        .small()
+        .ghost()
+        .disabled(disabled)
+        .tooltip(label)
+        .clicked()
+}
+
+/// Icon-only destructive button: danger tone, so a trash can that
+/// *deletes* never wears the same neutral face as copy and folder.
+pub fn icon_button_danger(ui: &mut Ui<'_>, icon: IconName, label: &'static str) -> bool {
+    ui.button(label)
+        .icon(icon)
+        .icon_only()
+        .small()
+        .danger()
+        .tooltip(label)
+        .clicked()
+}
+
 /// Icon-only button that shows the current route, for the compact rail.
 pub fn rail_button(ui: &mut Ui<'_>, icon: IconName, label: &'static str, active: bool) -> bool {
     let button = ui
@@ -53,6 +84,28 @@ pub fn rail_button(ui: &mut Ui<'_>, icon: IconName, label: &'static str, active:
         false => button.ghost(),
     };
     button.clicked()
+}
+
+/// The shared "Restart ADB" button. Restarting kills the shared adb
+/// server, so while sessions run the first click only arms the
+/// confirmation (danger tone, confirm label) and the second executes;
+/// with nothing running it fires immediately.
+pub fn restart_adb_button(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>) {
+    let locale = state.settings.locale;
+    let label = match state.restart_adb_confirm {
+        true => Msg::ConfirmRestartAdb,
+        false => Msg::RestartAdb,
+    };
+    let button = ui.button(t(locale, label)).icon(IconName::Refresh).small();
+    let button = match state.restart_adb_confirm {
+        true => button.danger(),
+        false => button.outline(),
+    };
+    if button.clicked()
+        && let Some(command) = state.request_restart_adb()
+    {
+        commands.push(command);
+    }
 }
 
 /// The color and text of a device status badge.

@@ -33,7 +33,7 @@ fn copy_command(ui: &mut Ui<'_>, locale: Locale, serial: &str, draft: &crate::st
 
 /// No device selected: either the first-run checklist (nothing connected
 /// yet) or a plain invitation to pick one from the rail.
-fn empty_state(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>) {
+fn empty_state(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>, now: Instant) {
     let theme = ui.theme();
     let locale = state.settings.locale;
     let has_devices = !state.devices.is_empty();
@@ -97,6 +97,11 @@ fn empty_state(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Comman
             });
             if !state.tools.ready {
                 widgets::note(ui, t(locale, Msg::ToolsMissingHint));
+                // A first-run download is progress the user can watch,
+                // not a log line behind a closed console.
+                if let Some(text) = &state.tools_download {
+                    widgets::note(ui, text);
+                }
             }
             ui.flow()
                 .w_fill()
@@ -109,18 +114,13 @@ fn empty_state(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Comman
                         .icon(IconName::Refresh)
                         .small()
                         .primary()
+                        .disabled(state.refresh_in_flight(now))
                         .clicked()
+                        && let Some(command) = state.request_refresh(now)
                     {
-                        commands.push(Command::Refresh);
+                        commands.push(command);
                     }
-                    if ui
-                        .button(t(locale, Msg::RestartAdb))
-                        .small()
-                        .outline()
-                        .clicked()
-                    {
-                        commands.push(Command::RestartAdb);
-                    }
+                    widgets::restart_adb_button(ui, state, commands);
                     if ui
                         .button(t(locale, Msg::PairDevice))
                         .icon(IconName::Plus)
@@ -148,13 +148,13 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>,
     let locale = state.settings.locale;
 
     let Some(key) = state.selected.clone() else {
-        empty_state(ui, state, commands);
+        empty_state(ui, state, commands, now);
         return;
     };
     // A small clone per frame keeps the header readable while the draft below
     // is borrowed mutably; names and serials are short.
     let Some(device) = state.device(&key).cloned() else {
-        empty_state(ui, state, commands);
+        empty_state(ui, state, commands, now);
         return;
     };
     let status = device.status();
@@ -228,15 +228,7 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>,
             {
                 state.console_open = true;
             }
-            if ui
-                .button(t(locale, Msg::RestartAdb))
-                .icon(IconName::Refresh)
-                .small()
-                .ghost()
-                .clicked()
-            {
-                commands.push(Command::RestartAdb);
-            }
+            widgets::restart_adb_button(ui, state, commands);
         });
     }
 
@@ -254,7 +246,6 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>,
                 if ui
                     .button(t(locale, Msg::Stop))
                     .icon(IconName::Stop)
-                    .small()
                     .danger()
                     .outline()
                     .clicked()
@@ -268,7 +259,6 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>,
                 if ui
                     .button(state.draft.mode.start_label(locale))
                     .icon(IconName::Play)
-                    .small()
                     .primary()
                     .clicked()
                     && let Some(command) = state.request_start(&key, now)
@@ -280,7 +270,6 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>,
                 // button instead of failing after the click.
                 ui.button(state.draft.mode.start_label(locale))
                     .icon(IconName::Play)
-                    .small()
                     .primary()
                     .disabled(true);
                 ui.text(t(locale, Msg::ToolsMissingHint))
@@ -300,9 +289,11 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>,
                 // session in flight may call itself starting or stopping.
                 match status {
                     DeviceStatus::Starting => {
+                        ui.spinner();
                         ui.text(t(locale, Msg::StatusStarting)).text_sm().muted();
                     }
                     DeviceStatus::Stopping => {
+                        ui.spinner();
                         ui.text(t(locale, Msg::StatusStopping)).text_sm().muted();
                     }
                     DeviceStatus::Unauthorized => {
@@ -315,18 +306,13 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>,
                             .icon(IconName::Refresh)
                             .small()
                             .outline()
+                            .disabled(state.refresh_in_flight(now))
                             .clicked()
+                            && let Some(command) = state.request_refresh(now)
                         {
-                            commands.push(Command::Refresh);
+                            commands.push(command);
                         }
-                        if ui
-                            .button(t(locale, Msg::RestartAdb))
-                            .small()
-                            .outline()
-                            .clicked()
-                        {
-                            commands.push(Command::RestartAdb);
-                        }
+                        widgets::restart_adb_button(ui, state, commands);
                     }
                     DeviceStatus::Offline => {
                         ui.text(t(locale, Msg::StatusActionReconnect))
@@ -338,9 +324,11 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>,
                             .icon(IconName::Refresh)
                             .small()
                             .outline()
+                            .disabled(state.refresh_in_flight(now))
                             .clicked()
+                            && let Some(command) = state.request_refresh(now)
                         {
-                            commands.push(Command::Refresh);
+                            commands.push(command);
                         }
                     }
                     _ => {
@@ -386,21 +374,25 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>,
                 .ghost()
                 .response();
             ui.dropdown_menu(&more).children(|ui| {
-                if ui.menu_item(t(locale, Msg::CopyCommand)).clicked() {
-                    copy_command(ui, locale, &device.serial, &state.draft);
-                    commands.push(Command::CopyArgs { key: key.clone() });
-                }
-                if ui
-                    .menu_item(t(locale, Msg::RestartApply))
-                    .disabled(!device.is_running())
-                    .clicked()
-                {
-                    ui.toast(t(locale, Msg::ToastRestarting));
-                    commands.push(Command::RestartApply {
-                        key: key.clone(),
-                        generation: device.generation,
-                        draft: state.draft.clone(),
-                    });
+                // While a session runs, the session card above already
+                // carries both actions; the menu keeps only its own.
+                if device.session.is_none() {
+                    if ui.menu_item(t(locale, Msg::CopyCommand)).clicked() {
+                        copy_command(ui, locale, &device.serial, &state.draft);
+                        commands.push(Command::CopyArgs { key: key.clone() });
+                    }
+                    if ui
+                        .menu_item(t(locale, Msg::RestartApply))
+                        .disabled(!device.is_running())
+                        .clicked()
+                    {
+                        ui.toast(t(locale, Msg::ToastRestarting));
+                        commands.push(Command::RestartApply {
+                            key: key.clone(),
+                            generation: device.generation,
+                            draft: state.draft.clone(),
+                        });
+                    }
                 }
                 if ui.menu_item(t(locale, Msg::OpenLogDirectory)).clicked() {
                     commands.push(Command::OpenLogDirectory);
@@ -757,9 +749,10 @@ fn launch_settings(
                         true => Msg::AudioOn,
                         false => Msg::AudioOff,
                     };
-                    ui.text(t(locale, state_label)).text_sm().muted();
+                    // The on/off word rides on the switch itself, so it
+                    // is part of the clickable control, not scenery.
                     if ui
-                        .switch(&mut enabled, "")
+                        .switch(&mut enabled, t(locale, state_label))
                         .tooltip(t(locale, Msg::Audio))
                         .aria_label(t(locale, Msg::Audio))
                         .changed()
@@ -786,48 +779,62 @@ fn launch_settings(
                     });
                 });
 
-            widgets::group_heading(ui, t(locale, Msg::SessionBehavior));
-            ui.flow().w_fill().gap_x(18).gap_y(4).children(|ui| {
-                ui.checkbox(&mut state.draft.keep_awake, t(locale, Msg::KeepAwake));
-                ui.checkbox(
-                    &mut state.draft.turn_screen_off,
-                    t(locale, Msg::TurnScreenOff),
-                );
-                ui.checkbox(&mut state.draft.read_only, t(locale, Msg::ReadOnly));
-                ui.checkbox(&mut state.draft.always_on_top, t(locale, Msg::AlwaysOnTop));
-                ui.checkbox(&mut state.draft.fullscreen, t(locale, Msg::Fullscreen));
-            });
-
-            widgets::group_heading(ui, t(locale, Msg::Recording));
-            ui.flow()
-                .w_fill()
-                .gap_x(8)
-                .gap_y(8)
-                .items_center()
+            // Behaviour and recording are set-and-forget for most users:
+            // collapsed by default so the picture/audio essentials lead
+            // the form (progressive disclosure). The open flags ride on
+            // locals because the sections borrow the draft too.
+            let mut behavior_open = state.behavior_open;
+            ui.collapsible(t(locale, Msg::SessionBehavior))
+                .open(&mut behavior_open)
                 .children(|ui| {
-                    ui.checkbox(&mut state.draft.record, t(locale, Msg::RecordTo));
-                    ui.text_input(&mut state.draft.record_path)
-                        .mono()
-                        .small()
-                        .w(320)
-                        .disabled(!state.draft.record);
-                    if ui
-                        .button(t(locale, Msg::ChoosePath))
-                        .small()
-                        .outline()
-                        .disabled(!state.draft.record)
-                        .clicked()
-                    {
-                        // A folder: the supervisor names the file, so the user
-                        // never has to invent one.
-                        ui.show_file_dialog("record-path", cpui::FileDialog::open_folder());
+                    ui.flow().w_fill().gap_x(18).gap_y(4).children(|ui| {
+                        ui.checkbox(&mut state.draft.keep_awake, t(locale, Msg::KeepAwake));
+                        ui.checkbox(
+                            &mut state.draft.turn_screen_off,
+                            t(locale, Msg::TurnScreenOff),
+                        );
+                        ui.checkbox(&mut state.draft.read_only, t(locale, Msg::ReadOnly));
+                        ui.checkbox(&mut state.draft.always_on_top, t(locale, Msg::AlwaysOnTop));
+                        ui.checkbox(&mut state.draft.fullscreen, t(locale, Msg::Fullscreen));
+                    });
+                });
+            state.behavior_open = behavior_open;
+
+            let mut recording_open = state.recording_open;
+            ui.collapsible(t(locale, Msg::Recording))
+                .open(&mut recording_open)
+                .children(|ui| {
+                    ui.flow()
+                        .w_fill()
+                        .gap_x(8)
+                        .gap_y(8)
+                        .items_center()
+                        .children(|ui| {
+                            ui.checkbox(&mut state.draft.record, t(locale, Msg::RecordTo));
+                            ui.text_input(&mut state.draft.record_path)
+                                .mono()
+                                .small()
+                                .w(320)
+                                .disabled(!state.draft.record);
+                            if ui
+                                .button(t(locale, Msg::ChoosePath))
+                                .small()
+                                .outline()
+                                .disabled(!state.draft.record)
+                                .clicked()
+                            {
+                                // A folder: the supervisor names the file, so the user
+                                // never has to invent one.
+                                ui.show_file_dialog("record-path", cpui::FileDialog::open_folder());
+                            }
+                        });
+                    if state.draft.record {
+                        // The file the supervisor will write, so the target
+                        // is never a guess.
+                        widgets::note(ui, &state.draft.record_target_note(locale, &key.0));
                     }
                 });
-            if state.draft.record {
-                // The file the supervisor will write, so the target is never
-                // a guess.
-                widgets::note(ui, &state.draft.record_target_note(locale, &key.0));
-            }
+            state.recording_open = recording_open;
         });
 }
 
@@ -847,6 +854,13 @@ fn camera_controls(
     if health == Health::Ready && state.cameras.needs_listing(key) {
         state.cameras.mark_requested(key);
         commands.push(Command::ListCameras { key: key.clone() });
+    }
+    // The static presets below always render; say why the listing is not
+    // there yet instead of letting it look like the phone has no cameras.
+    match health {
+        Health::Ready => {}
+        Health::Unauthorized => widgets::note(ui, t(locale, Msg::StatusActionAuthorize)),
+        Health::Offline => widgets::note(ui, t(locale, Msg::StatusActionReconnect)),
     }
     let sizes = camera_size_options(state, locale);
     let facings = camera_facing_options(state, locale);

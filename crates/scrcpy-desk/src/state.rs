@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use cpui::Appearance;
 use scrcpy_desk_core::adb::{PairStatus, validate_endpoint};
+use serde::{Deserialize, Serialize};
 
 use crate::backend::Command;
 use crate::i18n::{self, Locale, Msg};
@@ -322,7 +323,7 @@ impl LogLine {
 /// `SessionMode` (mirror/camera/desktop), while OTG is the separate
 /// `ScrcpyConfig::otg` flag, so the UI keeps its own four-way choice and
 /// `config_from_draft` maps it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LaunchMode {
     #[default]
     Mirror,
@@ -371,7 +372,7 @@ impl LaunchMode {
 }
 
 /// The camera facing filter; `Default` sends no `--camera-facing` at all.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CameraFacing {
     /// scrcpy's own default (the back camera on most phones).
     #[default]
@@ -423,7 +424,7 @@ impl CameraFacing {
 pub const CAMERA_SIZE_PRESETS: [&str; 3] = ["1920x1080", "1280x720", "640x480"];
 
 /// The virtual display resolution the next start asks for.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DisplaySize {
     /// Let the core use its own default (1920x1080).
     #[default]
@@ -530,7 +531,8 @@ impl CameraCatalog {
 
 /// Draft launch settings. Like the scheme's `draft` fields: what the next
 /// start will use, not what the running session uses.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Draft {
     pub preset: Preset,
     pub max_size: MaxSize,
@@ -745,7 +747,7 @@ impl Draft {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Preset {
     Default,
     Smooth,
@@ -771,7 +773,7 @@ impl Preset {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MaxSize {
     Native,
     P1080,
@@ -806,7 +808,7 @@ impl MaxSize {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Fps {
     Fps60,
     Fps30,
@@ -833,7 +835,7 @@ impl Fps {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Bitrate {
     Mbps4,
     Mbps8,
@@ -868,7 +870,7 @@ impl Bitrate {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Codec {
     H264,
     H265,
@@ -895,7 +897,7 @@ impl Codec {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AudioMode {
     Opus128,
     Opus64,
@@ -1226,6 +1228,34 @@ pub struct DeskState {
     pub cameras: CameraCatalog,
     /// Last manual update-check result (Diagnostics); `None` = never checked.
     pub update_status: Option<UpdateStatus>,
+    /// An update check is in flight: the button stays disabled until the
+    /// result lands, so clicks cannot pile up concurrent fetches.
+    pub update_checking: bool,
+    /// When the last manual refresh was requested; cleared by the next
+    /// device snapshot (or by [`DeskState::refresh_in_flight`] going stale).
+    pub refreshing_since: Option<Instant>,
+    /// A first click on "Restart ADB" while sessions run arms this; the
+    /// second click is the confirmation (the shared adb server stops for
+    /// every client, running sessions included).
+    pub restart_adb_confirm: bool,
+    /// Same two-step pattern for clearing the console logs.
+    pub clear_logs_confirm: bool,
+    /// First press on the window close button while sessions run arms the
+    /// quit; the toast explains, the second press really quits.
+    pub quit_armed: bool,
+    /// Whether the pairing dialog was shown on the last frame; a pairing
+    /// result that lands while it is closed becomes a toast instead of
+    /// vanishing behind an Escape.
+    pub pairing_dialog_open: bool,
+    /// The launch-settings groups collapsed by default (progressive
+    /// disclosure); session-only view state, never persisted.
+    pub behavior_open: bool,
+    pub recording_open: bool,
+    /// One-line tool-download progress for the status bar, while the
+    /// pinned scrcpy download runs; cleared once the tools report ready.
+    pub tools_download: Option<String>,
+    /// The endpoint "forget" removed last, so its toast can offer Undo.
+    pub last_forgotten: Option<WirelessEndpoint>,
     next_log_seq: u64,
 }
 
@@ -1318,6 +1348,16 @@ impl DeskState {
             forget_confirm: None,
             cameras: CameraCatalog::default(),
             update_status: None,
+            update_checking: false,
+            refreshing_since: None,
+            restart_adb_confirm: false,
+            clear_logs_confirm: false,
+            quit_armed: false,
+            pairing_dialog_open: false,
+            behavior_open: false,
+            recording_open: false,
+            tools_download: None,
+            last_forgotten: None,
             next_log_seq: 0,
         };
         for line in &mut state.logs {
@@ -1361,6 +1401,16 @@ impl DeskState {
             forget_confirm: None,
             cameras: CameraCatalog::default(),
             update_status: None,
+            update_checking: false,
+            refreshing_since: None,
+            restart_adb_confirm: false,
+            clear_logs_confirm: false,
+            quit_armed: false,
+            pairing_dialog_open: false,
+            behavior_open: false,
+            recording_open: false,
+            tools_download: None,
+            last_forgotten: None,
             next_log_seq: 0,
         }
     }
@@ -1385,6 +1435,7 @@ impl DeskState {
     /// afterwards still order after the ones that were cleared.
     pub fn clear_logs(&mut self) {
         self.logs.clear();
+        self.clear_logs_confirm = false;
     }
 
     pub fn visible_logs(&self) -> Vec<usize> {
@@ -1499,17 +1550,79 @@ impl DeskState {
     }
 
     /// Ask the backend to switch recording, for a running session only.
+    /// Optimistic like start/stop: the button flips on this frame instead
+    /// of waiting out the recording restart's observation window, and the
+    /// supervisor's `Recording` event later repeats the same value, which
+    /// the reducer accepts idempotently (a stop in between bumps the
+    /// generation and makes the late event stale).
     pub fn request_recording(&mut self, key: &DeviceKey) -> Option<Command> {
         let device = self.device(key)?;
         if !device.is_running() {
             return None;
         }
+        let generation = device.generation;
+        let on = !device.is_recording();
+        apply(
+            self,
+            AppEvent::Recording {
+                key: key.clone(),
+                generation,
+                on,
+            },
+        );
         Some(Command::SetRecording {
             key: key.clone(),
-            generation: device.generation,
-            on: !device.is_recording(),
+            generation,
+            on,
             path: self.draft.record_path.clone(),
         })
+    }
+
+    /// Ask for a device-list refresh, at most one in flight: repeat clicks
+    /// return `None` while the previous request has not landed yet.
+    pub fn request_refresh(&mut self, now: Instant) -> Option<Command> {
+        if self.refresh_in_flight(now) {
+            return None;
+        }
+        self.refreshing_since = Some(now);
+        Some(Command::Refresh)
+    }
+
+    /// Whether a refresh is still outstanding. A snapshot that never
+    /// arrives (no adb, demo backend) must not wedge the button forever,
+    /// so an unanswered request goes stale after a few seconds.
+    pub fn refresh_in_flight(&mut self, now: Instant) -> bool {
+        match self.refreshing_since {
+            Some(since) if now.duration_since(since) <= Duration::from_secs(3) => true,
+            Some(_) => {
+                self.refreshing_since = None;
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// Start one manual update check; a second click while one runs is a
+    /// no-op instead of a second concurrent fetch.
+    pub fn request_update_check(&mut self) -> Option<Command> {
+        if self.update_checking {
+            return None;
+        }
+        self.update_checking = true;
+        Some(Command::CheckUpdate)
+    }
+
+    /// Restarting adb kills the shared server every client rides on. With
+    /// sessions running, the first click only arms the confirmation (the
+    /// button turns into its own confirm label); with none running it goes
+    /// straight through.
+    pub fn request_restart_adb(&mut self) -> Option<Command> {
+        if self.running_count() > 0 && !self.restart_adb_confirm {
+            self.restart_adb_confirm = true;
+            return None;
+        }
+        self.restart_adb_confirm = false;
+        Some(Command::RestartAdb)
     }
 
     /// The link state of a saved endpoint; `Unknown` when it was never probed.
@@ -1563,13 +1676,38 @@ impl DeskState {
     }
 
     /// "Forget": remove a saved endpoint. The app pushes the new snapshot to
-    /// the supervisor on its next update (scheme §3.4).
+    /// the supervisor on its next update (scheme §3.4). The removed entry
+    /// is kept for the toast's Undo window; a fresh manual connect of the
+    /// same endpoint overwrites the slot harmlessly.
     pub fn forget_wireless(&mut self, endpoint: &str) {
+        if let Some(saved) = self.wireless.iter().find(|s| s.endpoint == endpoint) {
+            self.last_forgotten = Some(saved.clone());
+        }
         self.wireless.retain(|saved| saved.endpoint != endpoint);
         self.wireless_links.remove(endpoint);
         if self.forget_confirm.as_deref() == Some(endpoint) {
             self.forget_confirm = None;
         }
+        push_notice(
+            self,
+            Notice::WirelessForgotten {
+                endpoint: endpoint.to_string(),
+            },
+        );
+    }
+
+    /// Undo the last forget: puts the saved endpoint (auto-reconnect
+    /// switch included) back; the supervisor picks it up from the next
+    /// synced snapshot. Returns `false` when nothing is left to undo.
+    pub fn restore_forgotten_wireless(&mut self) -> bool {
+        let Some(saved) = self.last_forgotten.take() else {
+            return false;
+        };
+        if self.wireless.iter().any(|s| s.endpoint == saved.endpoint) {
+            return false;
+        }
+        self.wireless.push(saved);
+        true
     }
 
     /// The per-endpoint auto-reconnect switch (scheme §3.4).
@@ -1620,6 +1758,22 @@ pub enum Notice {
     /// A session failed to start or stop. The device page already shows it
     /// for the selected device; the toast covers the others.
     SessionFailed { key: DeviceKey, message: String },
+    /// A plain one-shot message the app builds itself (already localised by
+    /// the caller): hotkey declines, the armed window-quit warning, …
+    Message {
+        title: String,
+        description: String,
+        danger: bool,
+    },
+    /// A saved wireless endpoint was forgotten; the toast offers Undo for
+    /// as long as it lives (the forgotten copy sits in `last_forgotten`).
+    WirelessForgotten { endpoint: String },
+    /// A pairing attempt finished while its dialog was closed (Escape or
+    /// scrim), so the result would otherwise never reach the user.
+    PairingFinished {
+        endpoint: String,
+        status: PairStatus,
+    },
 }
 
 /// Events the app reduces. Every session-changing event carries the
@@ -1645,6 +1799,11 @@ pub enum AppEvent {
     DeviceSnapshot(Vec<Device>),
     /// A manual update check finished (Diagnostics).
     UpdateChecked(UpdateStatus),
+    /// One line of pinned-tool download progress for the status bar
+    /// (`downloading <file>: N MB`); the log keeps the same lines.
+    DownloadProgress {
+        text: String,
+    },
     /// The last `adb mdns services` result, posted only when the set changes
     /// (scheme §3.4). The pairing dialog prefills from `pairing`; the
     /// supervisor matches a paired phone by host in `connect`.
@@ -1771,9 +1930,21 @@ fn select_device(state: &mut DeskState, key: Option<DeviceKey>) {
     }
 }
 
+/// The selection a replaced device list falls back to when the current one
+/// no longer exists: the first ready device, else the first listed, else
+/// `None` for an empty list. Shared by every list-replacing event so a
+/// non-empty list never sits unselected behind an empty state.
+fn fallback_selection(devices: &[Device]) -> Option<DeviceKey> {
+    devices
+        .iter()
+        .find(|device| device.health == Health::Ready)
+        .or_else(|| devices.first())
+        .map(|device| device.key.clone())
+}
+
 /// Queues one toast for the next frame, keeping the queue short: a window
 /// that is not painting must not accumulate feedback forever.
-fn push_notice(state: &mut DeskState, notice: Notice) {
+pub(crate) fn push_notice(state: &mut DeskState, notice: Notice) {
     const PENDING: usize = 8;
     if state.notices.len() >= PENDING {
         state.notices.remove(0);
@@ -1785,13 +1956,15 @@ fn push_notice(state: &mut DeskState, notice: Notice) {
 pub fn apply(state: &mut DeskState, event: AppEvent) {
     match event {
         AppEvent::Devices(devices) => {
+            state.refreshing_since = None;
             state.devices = devices;
             let keep = state
                 .selected
                 .as_ref()
                 .is_some_and(|key| state.devices.iter().any(|device| &device.key == key));
             if !keep {
-                select_device(state, None);
+                let next = fallback_selection(&state.devices);
+                select_device(state, next);
             }
         }
         AppEvent::UpsertDevice(device) => match state.device_mut(&device.key) {
@@ -1827,17 +2000,13 @@ pub fn apply(state: &mut DeskState, event: AppEvent) {
                 }
             }
             state.devices = merged;
+            state.refreshing_since = None;
             let keep = state
                 .selected
                 .as_ref()
                 .is_some_and(|key| state.devices.iter().any(|device| &device.key == key));
             if !keep {
-                let next = state
-                    .devices
-                    .iter()
-                    .find(|device| device.health == Health::Ready)
-                    .or_else(|| state.devices.first())
-                    .map(|device| device.key.clone());
+                let next = fallback_selection(&state.devices);
                 select_device(state, next);
             }
             // A saved endpoint that adb lists as ready is connected, whatever
@@ -1882,10 +2051,16 @@ pub fn apply(state: &mut DeskState, event: AppEvent) {
                 pairing.target_checked = false;
             }
             pairing.result = Some(PairNote {
-                endpoint,
+                endpoint: endpoint.clone(),
                 status,
                 message,
             });
+            // The dialog shows the result in place; if the user already
+            // Escape-closed it, the toast is the only way the outcome
+            // still reaches them.
+            if !state.pairing_dialog_open {
+                push_notice(state, Notice::PairingFinished { endpoint, status });
+            }
         }
         AppEvent::WirelessTarget { endpoint, target } => {
             if state
@@ -1936,7 +2111,12 @@ pub fn apply(state: &mut DeskState, event: AppEvent) {
                 saved.auto_reconnect = !saved.auto_reconnect;
             }
         }
-        AppEvent::Tools(tools) => state.tools = tools,
+        AppEvent::Tools(tools) => {
+            state.tools = tools;
+            if state.tools.ready {
+                state.tools_download = None;
+            }
+        }
         AppEvent::Select(key) => {
             if state.devices.iter().any(|device| device.key == key) {
                 select_device(state, Some(key));
@@ -2082,6 +2262,11 @@ pub fn apply(state: &mut DeskState, event: AppEvent) {
             }
             // Idempotent: a late duplicate is a no-op.
             device.session = None;
+            if state.running_count() == 0 {
+                // Nothing left to protect: both armed confirmations lapse.
+                state.quit_armed = false;
+                state.restart_adb_confirm = false;
+            }
         }
         AppEvent::Recording {
             key,
@@ -2102,7 +2287,11 @@ pub fn apply(state: &mut DeskState, event: AppEvent) {
             }
         }
         AppEvent::UpdateChecked(status) => {
+            state.update_checking = false;
             state.update_status = Some(status);
+        }
+        AppEvent::DownloadProgress { text } => {
+            state.tools_download = Some(text);
         }
         AppEvent::Log(line) => {
             let mut line = line;
@@ -2364,6 +2553,68 @@ mod tests {
         assert_eq!(state.devices.len(), 1);
         assert!(state.device(&key()).unwrap().is_running());
         assert_eq!(state.selected, Some(key()));
+    }
+
+    /// Regression: a replaced list with devices but no (valid) selection
+    /// auto-selects instead of sitting on the empty state — the screenshot
+    /// showed a found phone beside "no phone found". `Devices` and
+    /// `DeviceSnapshot` share the fallback.
+    #[test]
+    fn a_replaced_list_auto_selects_the_first_ready_device() {
+        let offline = {
+            let mut device = Device::new(
+                "OFFLINE1",
+                "Offline Phone",
+                "Example",
+                "Android 14",
+                Connection::Usb,
+            );
+            device.health = Health::Offline;
+            device
+        };
+        let ready = Device::new(
+            "ACE2PRO",
+            "Ace 2 Pro",
+            "OnePlus",
+            "Android 14",
+            Connection::Usb,
+        );
+        let ready_key = ready.key.clone();
+
+        // Nothing selected yet: the screenshot's starting point.
+        let mut state = DeskState::blank();
+        apply(
+            &mut state,
+            AppEvent::Devices(vec![offline.clone(), ready.clone()]),
+        );
+        assert_eq!(state.selected, Some(ready_key.clone()));
+        assert!(state.device(&ready_key).is_some());
+
+        // A stale persisted selection is replaced the same way.
+        let mut stale = DeskState::blank();
+        stale.selected = Some(DeviceKey("GONE".into()));
+        apply(
+            &mut stale,
+            AppEvent::DeviceSnapshot(vec![offline.clone(), ready.clone()]),
+        );
+        assert_eq!(stale.selected, Some(ready_key.clone()));
+
+        // No ready device: fall back to the first listed, never to None
+        // while the list is non-empty.
+        let mut none_ready = DeskState::blank();
+        apply(&mut none_ready, AppEvent::Devices(vec![offline.clone()]));
+        assert_eq!(
+            none_ready.selected,
+            Some(DeviceKey("OFFLINE1".into())),
+            "offline-only list still selects its only row"
+        );
+
+        // An empty replacement clears the selection (and only then may the
+        // empty state say no phone was found).
+        let mut emptied = fixture();
+        apply(&mut emptied, AppEvent::Devices(Vec::new()));
+        assert!(emptied.devices.is_empty());
+        assert_eq!(emptied.selected, None);
     }
 
     /// Tool discovery updates the chrome/Diagnostics badge.
@@ -3089,6 +3340,179 @@ mod tests {
         draft.set_audio_enabled(true);
         assert_eq!(draft.audio, AudioMode::Opus64);
         assert!(draft.audio_enabled());
+    }
+
+    /// Recording flips on the requesting frame, like start/stop do; the
+    /// supervisor's later event repeats the same value idempotently.
+    #[test]
+    fn recording_request_flips_optimistically() {
+        let mut state = fixture();
+        let key = key();
+        assert!(!state.device(&key).unwrap().is_recording());
+
+        let command = state.request_recording(&key).expect("record command");
+        match command {
+            Command::SetRecording { on, .. } => assert!(on),
+            other => panic!("expected SetRecording, got {other:?}"),
+        }
+        assert!(
+            state.device(&key).unwrap().is_recording(),
+            "the button must not wait out the recording restart"
+        );
+    }
+
+    /// One refresh and one update check at a time; both lanes free up when
+    /// their answer lands (and a refresh nobody answers goes stale).
+    #[test]
+    fn refresh_and_update_check_are_single_flight() {
+        let now = Instant::now();
+        let mut state = fixture();
+        assert!(state.request_refresh(now).is_some());
+        assert!(state.request_refresh(now).is_none(), "second refresh");
+        assert!(state.refresh_in_flight(now));
+        apply(&mut state, AppEvent::DeviceSnapshot(Vec::new()));
+        assert!(
+            !state.refresh_in_flight(now),
+            "a snapshot lands the refresh"
+        );
+
+        assert!(state.request_refresh(now).is_some());
+        assert!(
+            !state.refresh_in_flight(now + Duration::from_secs(4)),
+            "stale"
+        );
+
+        assert!(state.request_update_check().is_some());
+        assert!(state.request_update_check().is_none(), "second check");
+        apply(
+            &mut state,
+            AppEvent::UpdateChecked(UpdateStatus::UpToDate {
+                version: String::from("0.1.0"),
+            }),
+        );
+        assert!(!state.update_checking);
+        assert!(state.request_update_check().is_some());
+    }
+
+    /// Restarting the shared adb server needs a second click while
+    /// sessions run; with nothing running it fires immediately.
+    #[test]
+    fn restart_adb_needs_confirmation_while_sessions_run() {
+        let mut state = fixture();
+        assert_eq!(state.running_count(), 1);
+        assert!(state.request_restart_adb().is_none(), "first click arms");
+        assert!(state.restart_adb_confirm);
+        let command = state.request_restart_adb().expect("confirmed restart");
+        assert!(matches!(command, Command::RestartAdb));
+        assert!(!state.restart_adb_confirm);
+
+        let idle = Device::new(
+            "IDLE1",
+            "Idle Phone",
+            "Example",
+            "Android 14",
+            Connection::Usb,
+        );
+        let mut quiet = DeskState::blank();
+        apply(&mut quiet, AppEvent::Devices(vec![idle]));
+        assert_eq!(quiet.running_count(), 0);
+        assert!(
+            matches!(quiet.request_restart_adb(), Some(Command::RestartAdb)),
+            "no sessions, no confirmation needed"
+        );
+    }
+
+    /// Download progress rides the status bar until the tools say ready.
+    #[test]
+    fn download_progress_shows_until_tools_ready() {
+        let mut state = DeskState::blank();
+        apply(
+            &mut state,
+            AppEvent::DownloadProgress {
+                text: String::from("downloading scrcpy.zip: 5 MB"),
+            },
+        );
+        assert!(state.tools_download.is_some());
+        apply(
+            &mut state,
+            AppEvent::Tools(ToolStatus {
+                scrcpy: String::from("not found"),
+                adb: String::from("37.0.1"),
+                ready: false,
+                adb_running: true,
+            }),
+        );
+        assert!(state.tools_download.is_some(), "not ready yet");
+        apply(
+            &mut state,
+            AppEvent::Tools(ToolStatus {
+                scrcpy: String::from("5.0.1"),
+                adb: String::from("37.0.1"),
+                ready: true,
+                adb_running: true,
+            }),
+        );
+        assert_eq!(state.tools_download, None);
+    }
+
+    /// Forget keeps the removed entry so the toast's Undo can restore it
+    /// exactly, auto-reconnect switch included.
+    #[test]
+    fn forget_keeps_an_undo_copy() {
+        let mut state = fixture();
+        let endpoint = state.wireless[0].endpoint.clone();
+        state.forget_wireless(&endpoint);
+        assert!(state.wireless.iter().all(|s| s.endpoint != endpoint));
+        assert_eq!(state.last_forgotten.as_ref().unwrap().endpoint, endpoint);
+
+        assert!(state.restore_forgotten_wireless());
+        assert!(state.wireless.iter().any(|s| s.endpoint == endpoint));
+        assert!(!state.restore_forgotten_wireless(), "nothing left to undo");
+    }
+
+    /// A pairing that finishes behind a closed dialog queues the toast;
+    /// one that finishes in front of the user does not double-report.
+    #[test]
+    fn pairing_finish_toasts_only_when_the_dialog_is_closed() {
+        let mut state = DeskState::blank();
+        state.pairing.endpoint = String::from("192.168.1.42:37123");
+        state.pairing.code.input_mut().push_str("123456");
+        assert!(state.pairing.submit().is_some());
+        apply(
+            &mut state,
+            AppEvent::PairFinished {
+                endpoint: String::from("192.168.1.42:37123"),
+                status: PairStatus::WrongCode,
+                message: String::new(),
+            },
+        );
+        assert!(
+            state
+                .notices
+                .iter()
+                .any(|n| matches!(n, Notice::PairingFinished { .. })),
+            "closed dialog: the result must toast"
+        );
+        state.notices.clear();
+
+        state.pairing_dialog_open = true;
+        state.pairing.code.input_mut().push_str("123456");
+        assert!(state.pairing.submit().is_some());
+        apply(
+            &mut state,
+            AppEvent::PairFinished {
+                endpoint: String::from("192.168.1.42:37123"),
+                status: PairStatus::WrongCode,
+                message: String::new(),
+            },
+        );
+        assert!(
+            state
+                .notices
+                .iter()
+                .all(|n| !matches!(n, Notice::PairingFinished { .. })),
+            "open dialog: the result line already says it"
+        );
     }
 
     /// A manual connect saves the endpoint so the rail and the reconnect loop

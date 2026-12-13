@@ -86,6 +86,14 @@ pub enum Command {
     },
     CopyReport,
     RestartAdb,
+    /// Re-run tool discovery with the Settings paths as they stand now, so
+    /// editing them takes effect without a restart. The settings file
+    /// remains the source at the next launch; this only re-points the
+    /// live supervisor (and re-probes the versions it reports).
+    RediscoverTools {
+        scrcpy_path: String,
+        adb_path: String,
+    },
     OpenLogDirectory,
     /// Manual app-update check (Diagnostics). The channel slug comes from
     /// `SCRCPY_DESK_UPDATE_REPO` (`owner/repo`); unset means unavailable.
@@ -373,6 +381,13 @@ impl Backend for FakeBackend {
                     LogLevel::Warn,
                     "desk",
                     "Restarting adb belongs to the real supervisor; skipped in the demo",
+                ));
+            }
+            Command::RediscoverTools { .. } => {
+                events.push(self.log(
+                    LogLevel::Info,
+                    "desk",
+                    "Tool rediscovery belongs to the real supervisor; skipped in the demo",
                 ));
             }
             Command::OpenLogDirectory => {

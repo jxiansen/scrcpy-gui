@@ -591,6 +591,10 @@ fn the_form_follows_the_mode() {
     let controls = |mode: LaunchMode| -> (usize, usize) {
         let mut scene = idle_scene(false);
         scene.state.draft.mode = mode;
+        // Behaviour and recording are collapsed by default (progressive
+        // disclosure); open them so the inventory below counts the form.
+        scene.state.behavior_open = true;
+        scene.state.recording_open = true;
         let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
         let context = draw(&mut scene, &mut target);
         let nodes = nodes_of(&context);

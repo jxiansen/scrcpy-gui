@@ -34,9 +34,11 @@ pub fn open(ui: &mut Ui<'_>, state: &mut DeskState) {
 pub fn dialog(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>) {
     let locale = state.settings.locale;
     let theme = ui.theme();
-    ui.dialog(DIALOG)
+    let shown = ui
+        .dialog(DIALOG)
         .title(t(locale, Msg::PairDialogTitle))
         .children(|ui| {
+            state.pairing_dialog_open = true;
             widgets::note(ui, t(locale, Msg::PairHint));
 
             ui.field(t(locale, Msg::PairEndpoint)).children(|ui| {
@@ -113,6 +115,9 @@ pub fn dialog(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command
                 ui.text(t(locale, Msg::PairBusy))
                     .text_sm()
                     .text_color(theme.warning);
+                // Escape/scrim still close the dialog (CPUI has no veto);
+                // say so now, and the finish lands as a toast instead.
+                widgets::note(ui, t(locale, Msg::PairBusyCloseHint));
             } else if let Some(note) = state.pairing.result.as_ref() {
                 result(ui, state, note, locale);
             }
@@ -171,6 +176,9 @@ pub fn dialog(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command
                 }
             });
         });
+    if shown.is_none() {
+        state.pairing_dialog_open = false;
+    }
 }
 
 /// The result line: classification text, adb's sanitised answer, the next
@@ -217,7 +225,7 @@ fn result(ui: &mut Ui<'_>, state: &DeskState, note: &PairNote, locale: Locale) {
     }
 }
 
-fn status_text(locale: Locale, status: PairStatus) -> &'static str {
+pub(crate) fn status_text(locale: Locale, status: PairStatus) -> &'static str {
     let msg = match status {
         PairStatus::Paired => Msg::PairResultPaired,
         PairStatus::WrongCode => Msg::PairResultWrongCode,

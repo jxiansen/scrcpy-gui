@@ -12,10 +12,12 @@ use std::time::Instant;
 use cpui::{App, AppControl, Appearance, Options, Ui, Waker, Window};
 
 use crate::backend::{Backend, Command};
+use crate::i18n::{Msg, t};
 use crate::persist::{self, Config, Debounce, Loaded, WindowConfig};
 use crate::platform::{self, Platform, SingleInstance};
 use crate::state::{
-    AppEvent, CloseBehavior, DeskState, LogLevel, LogLine, TrayAction, WirelessEndpoint, apply,
+    AppEvent, CloseBehavior, DeskState, LogLevel, LogLine, Notice, TrayAction, WirelessEndpoint,
+    apply, push_notice,
 };
 use crate::theme;
 use crate::view;
@@ -462,6 +464,15 @@ impl DeskApp {
             .collect();
         if keys.is_empty() {
             self.log(LogLevel::Info, "tray", "Stop all: no sessions are running");
+            let locale = self.state.settings.locale;
+            push_notice(
+                &mut self.state,
+                Notice::Message {
+                    title: t(locale, Msg::NoSessionsRunning).to_string(),
+                    description: String::new(),
+                    danger: false,
+                },
+            );
             return;
         }
         for key in keys {
@@ -476,12 +487,27 @@ impl DeskApp {
     /// `Backend::recenter`, and a decline means no visible mirror window was
     /// found for that pid.
     fn recenter(&mut self) {
+        // A hotkey press that does nothing must still say so somewhere
+        // visible: the log line stays for the record, the toast is for
+        // the person who pressed the keys with the console closed.
+        let locale = self.state.settings.locale;
+        let decline = |state: &mut DeskState, description: String| {
+            push_notice(
+                state,
+                Notice::Message {
+                    title: t(locale, Msg::RecenterFailed).to_string(),
+                    description,
+                    danger: true,
+                },
+            );
+        };
         let Some(key) = self.state.selected.clone() else {
             self.log(
                 LogLevel::Warn,
                 "hotkey",
                 "Recenter ignored: no device is selected",
             );
+            decline(&mut self.state, String::new());
             return;
         };
         if !self
@@ -494,6 +520,7 @@ impl DeskApp {
                 "hotkey",
                 format!("Recenter ignored: {} has no running session", key.0),
             );
+            decline(&mut self.state, key.0.clone());
             return;
         }
         if self.backend.recenter(&key) {
@@ -511,6 +538,7 @@ impl DeskApp {
                     key.0
                 ),
             );
+            decline(&mut self.state, key.0.clone());
         }
     }
 
@@ -592,6 +620,9 @@ impl App for DeskApp {
         // Also drain here: `update` runs while the window is minimized or
         // closed, where `ui` does not run.
         self.drain();
+        if self.state.running_count() == 0 {
+            self.state.quit_armed = false;
+        }
         // Startup and every endpoint change (pairing, forget) reach the
         // supervisor before the next frame (scheme §3.4).
         self.sync_wireless();
@@ -657,6 +688,31 @@ impl App for DeskApp {
     }
 
     fn close_requested(&mut self, _window: Window) -> bool {
+        // Closing the window quits and stops every running mirror. With
+        // sessions up, the first press only warns (and stays open); the
+        // second press within the same run is the confirmation. The arm
+        // lapses on its own once nothing is running any more.
+        if self.state.settings.close_behavior == CloseBehavior::Quit
+            && self.state.running_count() > 0
+            && !self.state.quit_armed
+        {
+            self.state.quit_armed = true;
+            let locale = self.state.settings.locale;
+            push_notice(
+                &mut self.state,
+                Notice::Message {
+                    title: t(locale, Msg::CloseStopsSessions).to_string(),
+                    description: String::new(),
+                    danger: true,
+                },
+            );
+            self.log(
+                LogLevel::Warn,
+                "desk",
+                "window close deferred: sessions are still running",
+            );
+            return false;
+        }
         // CPUI has no `Ui` here, so the geometry from the last painted frame
         // (sampled every frame) is the final one. Flush before the window
         // disappears so a quit never loses the latest settings.

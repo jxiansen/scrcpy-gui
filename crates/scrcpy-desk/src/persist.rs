@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::i18n::Locale;
 use crate::state::{
-    CONSOLE_HEIGHT, CONSOLE_MAX_HEIGHT, CONSOLE_MIN_HEIGHT, CloseBehavior, DeskState,
+    CONSOLE_HEIGHT, CONSOLE_MAX_HEIGHT, CONSOLE_MIN_HEIGHT, CloseBehavior, DeskState, Draft,
     WirelessEndpoint,
 };
 
@@ -52,6 +52,11 @@ pub struct Config {
     /// A pairing code is never part of this document: the model below has no
     /// field for it, and the dialog clears the code as soon as pairing ends.
     pub wireless: Vec<WirelessConfig>,
+    /// The launch-settings draft `[launch]`: what the next start uses.
+    /// Persisted so the form behaves like the permanent settings it looks
+    /// like; absent in older files, which start from the draft defaults.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launch: Option<Draft>,
 }
 
 impl Default for Config {
@@ -62,6 +67,7 @@ impl Default for Config {
             window: None,
             tools: ToolsConfig::default(),
             wireless: Vec::new(),
+            launch: None,
         }
     }
 }
@@ -265,6 +271,7 @@ impl Config {
                     auto_reconnect: saved.auto_reconnect,
                 })
                 .collect(),
+            launch: Some(state.draft.clone()),
         }
     }
 
@@ -278,8 +285,17 @@ impl Config {
         state.settings.scrcpy_path = self.tools.scrcpy.clone();
         state.settings.adb_path = self.tools.adb.clone();
         state.settings.record_dir = self.app.record_dir.clone();
+        // The launch draft comes back as saved; only the recording
+        // *folder* is then re-synced from Settings (its documented job),
+        // which keeps a hand-picked file path in the draft from silently
+        // outliving its folder setting.
+        if let Some(draft) = &self.launch {
+            state.draft = draft.clone();
+        }
         // The next start records here; a running session keeps its own path.
         state.draft.record_path = self.app.record_dir.clone();
+        // A recording draft reopens the group it lives in.
+        state.recording_open = state.draft.record;
         state.console_open = self.app.console_open;
         // A hand-edited or stale value must not starve either pane.
         state.console_height = self
@@ -537,6 +553,13 @@ mod tests {
                     auto_reconnect: false,
                 },
             ],
+            launch: Some(Draft {
+                preset: crate::state::Preset::Smooth,
+                bitrate: crate::state::Bitrate::Mbps4,
+                turn_screen_off: true,
+                record: true,
+                ..Draft::default()
+            }),
         }
     }
 
@@ -625,6 +648,10 @@ mod tests {
         state.settings.scrcpy_path = String::from("scrcpy-custom.exe");
         state.settings.adb_path = String::from("adb-custom.exe");
         state.settings.record_dir = String::from(r"E:\records");
+        state.draft.preset = crate::state::Preset::HighQuality;
+        state.draft.bitrate = crate::state::Bitrate::Mbps16;
+        state.draft.turn_screen_off = true;
+        state.draft.record = true;
         state.console_open = false;
         let window = WindowConfig::new(10.0, 20.0, 1200.0, 890.0, false);
         let config = Config::from_state(&state, Some(window));
@@ -633,6 +660,13 @@ mod tests {
         config.apply(&mut restored);
         assert_eq!(restored.settings, state.settings);
         assert_eq!(restored.draft.record_path, state.settings.record_dir);
+        // The launch draft survives the restart too (it used to reset to
+        // defaults silently), and an enabled recording reopens its group.
+        assert_eq!(restored.draft.preset, crate::state::Preset::HighQuality);
+        assert_eq!(restored.draft.bitrate, crate::state::Bitrate::Mbps16);
+        assert!(restored.draft.turn_screen_off);
+        assert!(restored.draft.record);
+        assert!(restored.recording_open);
         assert_eq!(restored.wireless, state.wireless);
         assert!(!restored.console_open);
         assert_eq!(restored.console_height, state.console_height);

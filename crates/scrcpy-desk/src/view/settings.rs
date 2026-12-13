@@ -1,14 +1,14 @@
 //! The Settings route: appearance, language, system integration, tool paths
 //! and the recording folder.
 
-use cpui::Ui;
+use cpui::{IconName, Ui};
 
 use crate::backend::Command;
 use crate::i18n::{Msg, t};
 use crate::state::{CloseBehavior, DeskState};
 use crate::view::widgets;
 
-pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, _commands: &mut Vec<Command>) {
+pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>) {
     let theme = ui.theme();
     let locale = state.settings.locale;
 
@@ -16,11 +16,20 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, _commands: &mut Vec<Command>
         && let Some(path) = paths.first()
     {
         state.settings.scrcpy_path = path.to_string_lossy().into_owned();
+        // A picked path applies now, not at the next launch.
+        commands.push(Command::RediscoverTools {
+            scrcpy_path: state.settings.scrcpy_path.clone(),
+            adb_path: state.settings.adb_path.clone(),
+        });
     }
     if let Some(paths) = ui.file_dialog_result("settings-adb")
         && let Some(path) = paths.first()
     {
         state.settings.adb_path = path.to_string_lossy().into_owned();
+        commands.push(Command::RediscoverTools {
+            scrcpy_path: state.settings.scrcpy_path.clone(),
+            adb_path: state.settings.adb_path.clone(),
+        });
     }
     if let Some(paths) = ui.file_dialog_result("settings-record-dir")
         && let Some(path) = paths.first()
@@ -127,6 +136,54 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, _commands: &mut Vec<Command>
                         });
                     });
                 });
+                widgets::note(ui, t(locale, Msg::RecordDirSyncHint));
+
+                // What is actually in force right now, and the button
+                // that re-points the live supervisor at the fields above
+                // (typed paths included) — the status line proves the
+                // change landed instead of making the user relaunch.
+                ui.row().w_fill().items_center().gap(8).children(|ui| {
+                    widgets::dot(
+                        ui,
+                        7.0,
+                        match state.tools.ready {
+                            true => theme.success,
+                            false => theme.danger,
+                        },
+                    );
+                    ui.text(format!(
+                        "scrcpy {} · adb {}",
+                        state.tools.scrcpy, state.tools.adb
+                    ))
+                    .mono()
+                    .text_sm()
+                    .truncate();
+                    ui.text(t(
+                        locale,
+                        match state.tools.ready {
+                            true => Msg::ToolsReady,
+                            false => Msg::ToolsMissing,
+                        },
+                    ))
+                    .text_sm()
+                    .font_medium();
+                    ui.spacer();
+                    if ui
+                        .button(t(locale, Msg::RediscoverTools))
+                        .icon(IconName::Refresh)
+                        .small()
+                        .outline()
+                        .clicked()
+                    {
+                        commands.push(Command::RediscoverTools {
+                            scrcpy_path: state.settings.scrcpy_path.clone(),
+                            adb_path: state.settings.adb_path.clone(),
+                        });
+                    }
+                });
+                if !state.tools.ready {
+                    widgets::note(ui, t(locale, Msg::ToolsMissingHint));
+                }
             });
     });
 }
