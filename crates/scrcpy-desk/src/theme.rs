@@ -1,8 +1,9 @@
-//! Light: slate greys with an ember accent, compacted to the density the
-//! console needs (14 px body, 12 px notes, 28 px rows). Dark: CPUI's
-//! stock dark theme exactly as shipped (zinc greys, blue accent, default
-//! type scale and density) — the light mode carries the brand styling,
-//! dark mode deliberately stays official.
+//! Light: slate greys with an ember accent. Dark: CPUI's stock dark
+//! colours and type scale (zinc greys, blue accent). Both share the
+//! compact density (14 px body, 12 px notes, 28 px rows): identical
+//! metrics keep every row at the same pixel when the theme flips,
+//! instead of the whole column breathing in and out by a few pixels
+//! per row.
 
 use cpui::{Color, Theme};
 
@@ -26,8 +27,9 @@ pub fn light() -> Theme {
     .with_accent(EMBER_LIGHT)
 }
 
-/// The dark theme: CPUI's stock dark theme untouched (zinc greys, stock
-/// blue accent, default type scale and density).
+/// The dark theme: CPUI's stock dark colours and type scale, compacted
+/// to the same density as [`light()`] so switching themes never shifts
+/// the layout by the accumulated spacing/height delta.
 pub fn dark() -> Theme {
-    Theme::dark()
+    Theme::dark().compact()
 }

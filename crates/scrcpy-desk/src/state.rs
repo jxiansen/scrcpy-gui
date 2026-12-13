@@ -1212,7 +1212,6 @@ pub struct DeskState {
     pub console_filter: LogFilter,
     pub console_follow: bool,
     pub console_query: String,
-    pub device_query: String,
     pub draft: Draft,
     pub settings: Settings,
     pub tools: ToolStatus,
@@ -1334,7 +1333,6 @@ impl DeskState {
             console_filter: LogFilter::All,
             console_follow: true,
             console_query: String::new(),
-            device_query: String::new(),
             draft: Draft::default(),
             settings: Settings::default(),
             tools: ToolStatus {
@@ -1387,7 +1385,6 @@ impl DeskState {
             console_filter: LogFilter::All,
             console_follow: true,
             console_query: String::new(),
-            device_query: String::new(),
             draft: Draft::default(),
             settings: Settings::default(),
             tools: ToolStatus {

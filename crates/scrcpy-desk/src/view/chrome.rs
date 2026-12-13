@@ -76,7 +76,7 @@ pub fn top_bar(ui: &mut Ui<'_>, state: &mut DeskState, compact: bool) {
     });
 }
 
-/// Left rail: search, device rows, wireless endpoints, pairing and routes.
+/// Left rail: device rows, wireless endpoints, pairing and routes.
 ///
 /// Row activations are pushed into `picks`; `render` applies them after the
 /// tree is built (see the borrow note there). Below
@@ -105,7 +105,6 @@ pub fn device_rail(
     {
         let DeskState {
             devices,
-            device_query,
             selected,
             wireless,
             wireless_links,
@@ -137,25 +136,12 @@ pub fn device_rail(
                     }
                 });
 
-                ui.text_input(device_query)
-                    .small()
-                    .placeholder(t(locale, Msg::SearchDevices))
-                    .icon(IconName::Search)
-                    .w_fill();
-
+                // No search box: the connected-device count is a handful
+                // at most, so filtering would be decoration, not a tool.
                 // The list takes the height its rows need (capped), not the
                 // rest of the rail: wireless stays under the devices instead
                 // of being pushed to the bottom of a tall window.
-                let needle = device_query.trim().to_lowercase();
-                let visible = devices
-                    .iter()
-                    .filter(|device| {
-                        needle.is_empty()
-                            || device.name.to_lowercase().contains(&needle)
-                            || device.serial.to_lowercase().contains(&needle)
-                    })
-                    .count();
-                let list_height = ((visible as f32 * 46.0) + 8.0).clamp(72.0, 340.0);
+                let list_height = ((devices.len() as f32 * 46.0) + 8.0).clamp(72.0, 340.0);
                 let clear = Color::hex(0x000000).alpha(0.0);
 
                 ui.scroll()
@@ -164,16 +150,12 @@ pub fn device_rail(
                     .scrollbar(Scrollbar::Auto)
                     .gap(2)
                     .children(|ui| {
-                        for device in devices.iter().filter(|device| {
-                            needle.is_empty()
-                                || device.name.to_lowercase().contains(&needle)
-                                || device.serial.to_lowercase().contains(&needle)
-                        }) {
+                        for device in devices.iter() {
                             let is_selected = selected.as_ref() == Some(&device.key);
                             let status = device.status();
                             let (status_color, status_msg) = widgets::status_look(status, &theme);
-                            // Keyed by serial so filtering and reordering keep each
-                            // row's widget state with the device (scheme §4.1).
+                            // Keyed by serial so reordering keeps each row's
+                            // widget state with the device (scheme §4.1).
                             let clicked = ui.key(device.key.clone(), |ui| {
                                 let (_, response) = ui
                                     .row()
@@ -227,22 +209,10 @@ pub fn device_rail(
                                 picks.push(device.key.clone());
                             }
                         }
-                        if visible == 0 {
-                            // "Filtered to nothing" is not "no phone found":
-                            // the hint differs, or the search lies (the
-                            // screenshot bug this wording came from).
+                        if devices.is_empty() {
                             ui.column().w_fill().p(8).gap(4).children(|ui| {
-                                match devices.is_empty() {
-                                    true => {
-                                        ui.text(t(locale, Msg::NoDevices)).text_sm().font_bold();
-                                        ui.text(t(locale, Msg::NoDevicesHint)).text_sm().muted();
-                                    }
-                                    false => {
-                                        ui.text(t(locale, Msg::NoMatchingDevices))
-                                            .text_sm()
-                                            .font_bold();
-                                    }
-                                }
+                                ui.text(t(locale, Msg::NoDevices)).text_sm().font_bold();
+                                ui.text(t(locale, Msg::NoDevicesHint)).text_sm().muted();
                             });
                         }
                     });

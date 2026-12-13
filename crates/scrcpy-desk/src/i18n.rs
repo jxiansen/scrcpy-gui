@@ -106,7 +106,6 @@ pub enum Msg {
     Diagnostics,
     Devices,
     RefreshDevices,
-    SearchDevices,
     Wireless,
     PairDevice,
     AutoReconnect,
@@ -307,9 +306,8 @@ pub enum Msg {
     EmptyStepStart,
     StartInfo,
     NextStep,
-    // Audit fixes: honest states for filtered lists, busy checks, armed
-    // confirmations and one-shot feedback the log used to swallow.
-    NoMatchingDevices,
+    // Audit fixes: honest busy states, armed confirmations and one-shot
+    // feedback the log used to swallow.
     CheckingUpdate,
     UpdateNotConfigured,
     UpdateFetchFailed,
@@ -327,7 +325,7 @@ pub enum Msg {
 
 impl Msg {
     /// One entry per variant: the per-locale tables are indexed by `as usize`.
-    pub const COUNT: usize = 207;
+    pub const COUNT: usize = 205;
 
     /// Every variant, in declaration order. `t` indexes the table with
     /// `msg as usize`, and a test keeps this array aligned with the
@@ -339,7 +337,6 @@ impl Msg {
         Msg::Diagnostics,
         Msg::Devices,
         Msg::RefreshDevices,
-        Msg::SearchDevices,
         Msg::Wireless,
         Msg::PairDevice,
         Msg::AutoReconnect,
@@ -526,7 +523,6 @@ impl Msg {
         Msg::EmptyStepStart,
         Msg::StartInfo,
         Msg::NextStep,
-        Msg::NoMatchingDevices,
         Msg::CheckingUpdate,
         Msg::UpdateNotConfigured,
         Msg::UpdateFetchFailed,
@@ -749,7 +745,6 @@ fn id(msg: Msg) -> &'static str {
         Msg::Diagnostics => "diagnostics",
         Msg::Devices => "devices",
         Msg::RefreshDevices => "refresh-devices",
-        Msg::SearchDevices => "search-devices",
         Msg::Wireless => "wireless",
         Msg::PairDevice => "pair-device",
         Msg::AutoReconnect => "auto-reconnect",
@@ -936,7 +931,6 @@ fn id(msg: Msg) -> &'static str {
         Msg::EmptyStepStart => "empty-step-start",
         Msg::StartInfo => "start-info",
         Msg::NextStep => "next-step",
-        Msg::NoMatchingDevices => "no-matching-devices",
         Msg::CheckingUpdate => "checking-update",
         Msg::UpdateNotConfigured => "update-not-configured",
         Msg::UpdateFetchFailed => "update-fetch-failed",
@@ -962,7 +956,6 @@ fn debug_name(msg: Msg) -> &'static str {
         Msg::Diagnostics => "Diagnostics",
         Msg::Devices => "Devices",
         Msg::RefreshDevices => "RefreshDevices",
-        Msg::SearchDevices => "SearchDevices",
         Msg::Wireless => "Wireless",
         Msg::PairDevice => "PairDevice",
         Msg::AutoReconnect => "AutoReconnect",
@@ -1149,7 +1142,6 @@ fn debug_name(msg: Msg) -> &'static str {
         Msg::EmptyStepStart => "EmptyStepStart",
         Msg::StartInfo => "StartInfo",
         Msg::NextStep => "NextStep",
-        Msg::NoMatchingDevices => "NoMatchingDevices",
         Msg::CheckingUpdate => "CheckingUpdate",
         Msg::UpdateNotConfigured => "UpdateNotConfigured",
         Msg::UpdateFetchFailed => "UpdateFetchFailed",
