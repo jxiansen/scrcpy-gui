@@ -5,6 +5,7 @@ mod chrome;
 mod device;
 mod diagnostics;
 mod pairing;
+mod palette;
 mod settings;
 mod toast;
 mod widgets;
@@ -28,6 +29,7 @@ pub fn render(
     let mut picks: Vec<DeviceKey> = Vec::new();
     let width = ui.available_width();
     let show_sidebar = !state.devices.is_empty() && width >= 720.0;
+    palette::shortcuts(ui, state, commands, now);
 
     ui.column().fill().bg(theme.background).children(|ui| {
         chrome::top_bar(ui, state);
@@ -46,6 +48,7 @@ pub fn render(
 
     pairing::dialog(ui, state, commands);
     chrome::quit_confirm(ui, state);
+    palette::render(ui, state, commands, now, backend);
     toast::render(ui, state, commands);
 
     for key in picks {
@@ -93,7 +96,7 @@ fn page(
 mod tests {
     use std::time::Instant;
 
-    use cpui::{App, Context, Offscreen, Ui};
+    use cpui::{App, Context, Key, Offscreen, Shortcut, Ui};
 
     use super::*;
     use crate::state::{DeskState, Route};
@@ -274,5 +277,64 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn command_palette_opens_from_shortcut_and_closes_on_escape() {
+        let now = Instant::now();
+        let mut harness = Harness {
+            state: DeskState::demo(now),
+            commands: Vec::new(),
+            now,
+        };
+        let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+        let mut ctx = Context::new(harness.state.settings.theme.theme(true));
+        ctx.frame(&mut target, &mut harness);
+        ctx.input.shortcuts.push(Shortcut::command('k'));
+        ctx.frame(&mut target, &mut harness);
+        assert!(
+            harness.state.palette_open,
+            "Ctrl+K did not open the palette"
+        );
+        ctx.frame(&mut target, &mut harness);
+        assert!(
+            ctx.accessibility()
+                .nodes
+                .iter()
+                .any(|(_, node)| node.role() == cpui::accesskit::Role::Dialog),
+            "the palette is not in the accessibility tree"
+        );
+        ctx.input.push_key(Key::Escape);
+        ctx.frame(&mut target, &mut harness);
+        ctx.frame(&mut target, &mut harness);
+        assert!(
+            !harness.state.palette_open,
+            "Escape did not dismiss the palette"
+        );
+    }
+
+    #[test]
+    fn settings_and_refresh_shortcuts_reach_the_state_and_commands() {
+        let now = Instant::now();
+        let mut harness = Harness {
+            state: DeskState::demo(now),
+            commands: Vec::new(),
+            now,
+        };
+        let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+        let mut ctx = Context::new(harness.state.settings.theme.theme(true));
+        ctx.frame(&mut target, &mut harness);
+        ctx.input.shortcuts.push(Shortcut::command(','));
+        ctx.frame(&mut target, &mut harness);
+        assert_eq!(harness.state.route, Route::Settings);
+        ctx.input.shortcuts.push(Shortcut::new(Key::F5));
+        ctx.frame(&mut target, &mut harness);
+        assert!(
+            harness
+                .commands
+                .iter()
+                .any(|command| matches!(command, Command::Refresh)),
+            "F5 did not request a device refresh"
+        );
     }
 }

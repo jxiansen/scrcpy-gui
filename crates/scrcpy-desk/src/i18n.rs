@@ -379,11 +379,15 @@ pub enum Msg {
     // Live page: bring the mirror window to the front (button beside the
     // hotkey hint; same action as the accelerator).
     RecenterWindow,
+    // Command palette and app shortcuts.
+    CommandPalette,
+    PalettePlaceholder,
+    PaletteEmpty,
 }
 
 impl Msg {
     /// One entry per variant: the per-locale tables are indexed by `as usize`.
-    pub const COUNT: usize = 278;
+    pub const COUNT: usize = 281;
 
     /// Every variant, in declaration order. `t` indexes the table with
     /// `msg as usize`, and a test keeps this array aligned with the
@@ -667,6 +671,9 @@ impl Msg {
         Msg::AdvancedSettings,
         Msg::ManualPaths,
         Msg::RecenterWindow,
+        Msg::CommandPalette,
+        Msg::PalettePlaceholder,
+        Msg::PaletteEmpty,
     ];
 }
 
@@ -1118,6 +1125,9 @@ fn id(msg: Msg) -> &'static str {
         Msg::AdvancedSettings => "advanced-settings",
         Msg::ManualPaths => "manual-paths",
         Msg::RecenterWindow => "recenter-window",
+        Msg::CommandPalette => "command-palette",
+        Msg::PalettePlaceholder => "palette-placeholder",
+        Msg::PaletteEmpty => "palette-empty",
     }
 }
 
@@ -1402,6 +1412,9 @@ fn debug_name(msg: Msg) -> &'static str {
         Msg::AdvancedSettings => "AdvancedSettings",
         Msg::ManualPaths => "ManualPaths",
         Msg::RecenterWindow => "RecenterWindow",
+        Msg::CommandPalette => "CommandPalette",
+        Msg::PalettePlaceholder => "PalettePlaceholder",
+        Msg::PaletteEmpty => "PaletteEmpty",
     }
 }
 

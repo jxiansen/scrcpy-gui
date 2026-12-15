@@ -35,7 +35,8 @@ Rust is pinned by `rust-toolchain.toml` (1.99.1; CPUI itself needs >= 1.89). The
   and width >= 720; wireless saved endpoints render only when `wireless` is non-empty. There is no bottom
   console or status bar on the main screen — the console card lives in Diagnostics. Routes
   (`state.rs::Route`): `Device` (default), `Advanced`, `Settings`, `Themes`, `Diagnostics`. Wi-Fi pairing
-  is still a modal dialog (`view/pairing.rs`), not a route.
+  is still a modal dialog (`view/pairing.rs`), not a route. `view/palette.rs` adds Ctrl+K command palette,
+  Ctrl+, Settings, Ctrl+Shift+D Diagnostics and F5 refresh.
 - Device is one screen that follows the phone's state (`view/device.rs`): empty (no sidebar; Wi-Fi pairing
   primary action + refresh; tools-missing card links to Settings), ready (centered device info,
   mode-specific start button, preset line + Advanced entry), live Starting/Running/Stopping (status +

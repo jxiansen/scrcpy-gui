@@ -4,13 +4,12 @@
 use std::time::Instant;
 
 use cpui::accesskit::Role;
-use cpui::{Color, CursorIcon, IconName, Key, Rect, Scrollbar, Theme, Ui};
+use cpui::{Color, CursorIcon, IconName, Key, Rect, Scrollbar, Shortcut, Theme, Ui};
 
 use crate::backend::Command;
 use crate::i18n::{Locale, Msg, t};
 use crate::state::{DeskState, DeviceKey, LogFilter, LogLevel, Route, WirelessLink, format_mmss};
-use crate::view::pairing;
-use crate::view::widgets;
+use crate::view::{pairing, palette, widgets};
 
 /// Width of the device sidebar in logical pixels.
 pub const SIDEBAR_WIDTH: f32 = 196.0;
@@ -57,6 +56,22 @@ pub fn top_bar(ui: &mut Ui<'_>, state: &mut DeskState) {
         });
         ui.text("Scrcpy Desk").font_semibold();
         ui.spacer();
+        let palette_hint = format!(
+            "{} ({})",
+            t(locale, Msg::CommandPalette),
+            Shortcut::command('k')
+        );
+        if ui
+            .button(t(locale, Msg::CommandPalette))
+            .icon(IconName::Search)
+            .icon_only()
+            .small()
+            .ghost()
+            .tooltip(palette_hint)
+            .clicked()
+        {
+            palette::open(ui, state);
+        }
         if !native_title_bar {
             window_controls(ui, locale);
         }

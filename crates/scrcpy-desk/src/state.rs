@@ -1289,6 +1289,10 @@ pub struct DeskState {
     /// The manual tool path and folder fields inside Settings, folded away
     /// while the automatically discovered tools are healthy.
     pub tools_manual_open: bool,
+    /// The command palette overlay: open flag, query and highlighted row.
+    pub palette_open: bool,
+    pub palette_query: String,
+    pub palette_index: usize,
     /// One-line tool-download progress for the status bar, while the
     /// pinned scrcpy download runs; cleared once the tools report ready.
     pub tools_download: Option<String>,
@@ -1397,6 +1401,9 @@ impl DeskState {
             camera_advanced_open: false,
             reset_confirm: false,
             tools_manual_open: false,
+            palette_open: false,
+            palette_query: String::new(),
+            palette_index: 0,
             tools_download: None,
             last_forgotten: None,
             next_log_seq: 0,
@@ -1453,6 +1460,9 @@ impl DeskState {
             camera_advanced_open: false,
             reset_confirm: false,
             tools_manual_open: false,
+            palette_open: false,
+            palette_query: String::new(),
+            palette_index: 0,
             tools_download: None,
             last_forgotten: None,
             next_log_seq: 0,

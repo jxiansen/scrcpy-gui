@@ -266,7 +266,7 @@ adb server 是共享资源。用自带 adb 可能因版本不一致重启 Androi
 └──────────────┴───────────────────────────────────────────────────┘
 ```
 
-要点：开始按钮按草稿模式命名（开始镜像 / 开始摄像头 / 开始虚拟显示 / 开始 OTG）；镜像中提供「把镜像窗口调到眼前」按钮（`Command::Recenter`，与 Ctrl+Alt+Shift+C 共用 supervisor pid 表 recenter 逻辑）。控制台只在 Diagnostics 页内嵌。
+要点：开始按钮按草稿模式命名（开始镜像 / 开始摄像头 / 开始虚拟显示 / 开始 OTG）；镜像中提供「把镜像窗口调到眼前」按钮（`Command::Recenter`，与 Ctrl+Alt+Shift+C 共用 supervisor pid 表 recenter 逻辑）。控制台只在 Diagnostics 页内嵌。应用内快捷键：Ctrl+K 命令面板（导航、添加/刷新设备、recenter、复制报告），Ctrl+, 设置，Ctrl+Shift+D 诊断，F5 刷新设备。
 
 ### 3.3 首次启动与空状态（当前实现）
 
