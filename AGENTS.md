@@ -100,10 +100,8 @@ Rust is pinned by `rust-toolchain.toml` (1.99.1; CPUI itself needs >= 1.89). The
 
 ## Known gaps (do not rediscover silently)
 
-- Bring-mirror-to-front: this baseline's live page shows only the shortcut hint text (`RecenterHint`,
-  Ctrl+Alt+Shift+C) in the external-window card; a dedicated 「把镜像窗口调到眼前」button is being wired on a
-  parallel branch — do not document it as shipped here. Recenter itself works via the supervisor pid table
-  but is not real-device verified on multi-monitor/DPI setups.
+- Bring-mirror-to-front: the live page has a 「把镜像窗口调到眼前」 button and the Ctrl+Alt+Shift+C shortcut;
+  both use the supervisor pid table but are not real-device verified on multi-monitor/DPI setups.
 - Wi-Fi pairing is a modal dialog (auto-connects after pairing), not a full-page wizard; the sidebar carries
   the per-endpoint auto_reconnect toggle, and "forget" disconnects (`adb disconnect`) before dropping the row.
 - Download progress reports per-MiB events to the tool-status footer besides the log lines; a failed
