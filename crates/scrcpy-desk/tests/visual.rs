@@ -902,3 +902,443 @@ fn running_screen_points_to_the_external_window_and_hides_the_form() {
         "the ready screen hides the way to launch settings"
     );
 }
+
+fn button_labels(nodes: &[Node]) -> Vec<String> {
+    nodes
+        .iter()
+        .filter(|(role, ..)| *role == Role::Button)
+        .filter_map(|(_, label, ..)| label.clone())
+        .collect()
+}
+
+/// With no device at all the sidebar (and with it the wireless rail and the
+/// launch form) is gone: one headline, one hint and the two ways forward are
+/// the whole screen.
+#[test]
+fn empty_state_hides_the_sidebar_wireless_and_launch_form() {
+    let mut scene = Scene::new(Route::Device, true);
+    let locale = scene.state.settings.locale;
+    scene.state.devices.clear();
+    scene.state.selected = None;
+    scene.state.wireless.clear();
+    let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+    let context = draw(&mut scene, &mut target);
+    let nodes = nodes_of(&context);
+    for msg in [i18n::Msg::ConnectTitle, i18n::Msg::NoDevicesHint] {
+        assert!(
+            says(&nodes, i18n::t(locale, msg)),
+            "the empty screen misses {msg:?}"
+        );
+    }
+    for msg in [i18n::Msg::PairDevice, i18n::Msg::RefreshDevices] {
+        assert!(
+            button(&nodes, i18n::t(locale, msg)).is_some(),
+            "the empty screen has no {msg:?} button; buttons: {:?}",
+            button_labels(&nodes)
+        );
+    }
+    assert!(
+        !says(&nodes, i18n::t(locale, i18n::Msg::LaunchSettings)),
+        "the empty screen still shows the launch-settings form"
+    );
+    assert!(
+        !says(&nodes, i18n::t(locale, i18n::Msg::Devices)),
+        "the empty screen still draws the sidebar heading"
+    );
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::AddDevice)).is_none(),
+        "the empty screen still draws the sidebar add-device entry"
+    );
+    assert!(
+        !says(&nodes, i18n::t(locale, i18n::Msg::Wireless)),
+        "the empty screen still draws the wireless section"
+    );
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::Connect)).is_none(),
+        "the empty screen still offers a wireless connect"
+    );
+}
+
+/// Missing tools on the empty screen explain themselves and keep the way to
+/// Settings, without resurrecting the sidebar or a restart-adb action for an
+/// adb that was never found.
+#[test]
+fn empty_state_with_missing_tools_still_hides_the_sidebar() {
+    let mut scene = Scene::new(Route::Device, false);
+    let locale = scene.state.settings.locale;
+    scene.state.devices.clear();
+    scene.state.selected = None;
+    scene.state.tools.ready = false;
+    scene.state.tools.adb = scrcpy_desk::tools::NOT_FOUND.to_owned();
+    let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+    let context = draw(&mut scene, &mut target);
+    let nodes = nodes_of(&context);
+    assert!(
+        says(&nodes, i18n::t(locale, i18n::Msg::ToolsMissingHint)),
+        "missing tools on the empty screen are not explained"
+    );
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::OpenSettings)).is_some(),
+        "missing tools on the empty screen have no way to Settings; buttons: {:?}",
+        button_labels(&nodes)
+    );
+    assert!(
+        !says(&nodes, i18n::t(locale, i18n::Msg::Devices)),
+        "the missing-tools hint resurrects the sidebar heading"
+    );
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::AddDevice)).is_none(),
+        "the missing-tools hint resurrects the sidebar add-device entry"
+    );
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::RestartAdb)).is_none(),
+        "an adb that was never found still offers a restart"
+    );
+}
+
+/// Clearing the saved wireless endpoints removes the whole wireless section
+/// from a sidebar that is otherwise present.
+#[test]
+fn clearing_wireless_endpoints_removes_the_wireless_section() {
+    let mut scene = Scene::new(Route::Device, false);
+    let locale = scene.state.settings.locale;
+    let endpoint = scene.state.wireless[0].endpoint.clone();
+    scene.state.wireless.clear();
+    scene.state.wireless_links.clear();
+    let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+    let context = draw(&mut scene, &mut target);
+    let nodes = nodes_of(&context);
+    assert!(
+        says(&nodes, i18n::t(locale, i18n::Msg::Devices)),
+        "clearing wireless also lost the sidebar itself; this test needs it present"
+    );
+    assert!(
+        !says(&nodes, i18n::t(locale, i18n::Msg::Wireless)),
+        "cleared wireless endpoints still draw the wireless section heading"
+    );
+    assert!(
+        !says(&nodes, &endpoint),
+        "the cleared endpoint {endpoint:?} is still drawn"
+    );
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::Connect)).is_none(),
+        "cleared wireless endpoints still offer connect; buttons: {:?}",
+        button_labels(&nodes)
+    );
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::Disconnect)).is_none(),
+        "cleared wireless endpoints still offer disconnect"
+    );
+}
+
+/// A ready device offers the start button its mode names plus the way into
+/// the advanced form — never the running-session screen or the form itself.
+#[test]
+fn ready_device_offers_its_mode_start_and_advanced_only() {
+    for (mode, msg) in [
+        (LaunchMode::Mirror, i18n::Msg::Start),
+        (LaunchMode::Camera, i18n::Msg::StartCamera),
+        (LaunchMode::VirtualDisplay, i18n::Msg::StartVirtualDisplay),
+        (LaunchMode::Otg, i18n::Msg::StartOtg),
+    ] {
+        let mut scene = idle_scene(false);
+        let locale = scene.state.settings.locale;
+        scene.state.draft.mode = mode;
+        let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+        let context = draw(&mut scene, &mut target);
+        let nodes = nodes_of(&context);
+        let label = i18n::t(locale, msg);
+        assert!(
+            button(&nodes, label).is_some(),
+            "{mode:?} on the ready screen has no {label:?} button; buttons: {:?}",
+            button_labels(&nodes)
+        );
+        assert!(
+            button(&nodes, i18n::t(locale, i18n::Msg::AdvancedSettings)).is_some(),
+            "{mode:?} on the ready screen hides the way to launch settings; buttons: {:?}",
+            button_labels(&nodes)
+        );
+        assert!(
+            says(&nodes, "Pixel 7"),
+            "{mode:?} on the ready screen does not name the selected device"
+        );
+        assert!(
+            !says(&nodes, i18n::t(locale, i18n::Msg::ExternalWindowTitle)),
+            "{mode:?} on the ready screen shows the running-session stage"
+        );
+        assert!(
+            !says(&nodes, i18n::t(locale, i18n::Msg::LaunchSettings)),
+            "{mode:?} on the ready screen shows the launch form inline"
+        );
+        assert!(
+            button(&nodes, i18n::t(locale, i18n::Msg::Stop)).is_none(),
+            "{mode:?} on the ready screen offers stop for a session that is not running"
+        );
+    }
+}
+
+/// While mirroring, the screen points at the external window with its three
+/// session actions, hides the launch form, and the sidebar still names the
+/// device (the name appears in the rail row and in the live heading).
+#[test]
+fn running_device_points_outside_and_keeps_the_sidebar_name() {
+    let mut scene = Scene::new(Route::Device, false);
+    let locale = scene.state.settings.locale;
+    let running_name = scene
+        .state
+        .devices
+        .iter()
+        .find(|device| device.key.0 == "PIXEL8PRO")
+        .expect("the demo running device")
+        .name
+        .clone();
+    let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+    let context = draw(&mut scene, &mut target);
+    let nodes = nodes_of(&context);
+    for msg in [
+        i18n::Msg::ExternalWindowTitle,
+        i18n::Msg::ExternalWindowHint,
+        i18n::Msg::RecenterHint,
+    ] {
+        assert!(
+            says(&nodes, i18n::t(locale, msg)),
+            "the running screen misses {msg:?}"
+        );
+    }
+    for msg in [i18n::Msg::Stop, i18n::Msg::Screenshot, i18n::Msg::Record] {
+        assert!(
+            button(&nodes, i18n::t(locale, msg)).is_some(),
+            "the running screen has no {msg:?} button; buttons: {:?}",
+            button_labels(&nodes)
+        );
+    }
+    assert!(
+        !says(&nodes, i18n::t(locale, i18n::Msg::LaunchSettings)),
+        "the running screen still shows the launch form"
+    );
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::AdvancedSettings)).is_none(),
+        "the running screen still offers next-start settings"
+    );
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::AddDevice)).is_some(),
+        "the running screen lost the sidebar itself; buttons: {:?}",
+        button_labels(&nodes)
+    );
+    let name_nodes = nodes
+        .iter()
+        .filter(|(_, label, value, ..)| {
+            label.as_deref() == Some(running_name.as_str())
+                || value.as_deref() == Some(running_name.as_str())
+        })
+        .count();
+    assert!(
+        name_nodes >= 2,
+        "the running device name {running_name:?} appears {name_nodes} time(s); \
+         the sidebar row or the live heading is missing"
+    );
+}
+
+/// Settings summarises the chosen light/dark themes in one line and sends
+/// the user to the Themes page for the grid — the sixteen previews are not
+/// flattened into this page as buttons.
+#[test]
+fn settings_page_summarises_themes_instead_of_flattening_them() {
+    let mut scene = Scene::new(Route::Settings, false);
+    let locale = scene.state.settings.locale;
+    let catalog = theme::themes();
+    let light = catalog
+        .get(false, Some(scene.state.settings.theme.light.as_str()))
+        .name(locale);
+    let dark = catalog
+        .get(true, Some(scene.state.settings.theme.dark.as_str()))
+        .name(locale);
+    let summary = format!(
+        "{}: {} · {}: {}",
+        i18n::t(locale, i18n::Msg::ThemeLight),
+        light,
+        i18n::t(locale, i18n::Msg::ThemeDark),
+        dark
+    );
+    let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+    let context = draw(&mut scene, &mut target);
+    let nodes = nodes_of(&context);
+    for msg in [
+        i18n::Msg::AppearanceThemes,
+        i18n::Msg::Appearance,
+        i18n::Msg::Language,
+    ] {
+        assert!(
+            says(&nodes, i18n::t(locale, msg)),
+            "the settings page misses {msg:?}"
+        );
+    }
+    for msg in [
+        i18n::Msg::ChangeTheme,
+        i18n::Msg::DiagnosticsConsole,
+        i18n::Msg::RediscoverTools,
+    ] {
+        assert!(
+            button(&nodes, i18n::t(locale, msg)).is_some(),
+            "the settings page has no {msg:?} button; buttons: {:?}",
+            button_labels(&nodes)
+        );
+    }
+    assert!(
+        says(&nodes, &summary),
+        "the settings page does not summarise the chosen themes as {summary:?}"
+    );
+    let labels = button_labels(&nodes);
+    for dark in [false, true] {
+        for entry in catalog.list(dark) {
+            let name = entry.name(locale);
+            assert!(
+                !labels.iter().any(|label| label == name),
+                "the settings page flattens theme preview {name:?} into a button; \
+                 buttons: {labels:?}"
+            );
+        }
+    }
+}
+
+/// The Themes page is where the grid lives: every built-in theme, light and
+/// dark, is an accessible button there.
+#[test]
+fn themes_page_offers_all_sixteen_themes_as_buttons() {
+    let mut scene = Scene::new(Route::Themes, true);
+    let locale = scene.state.settings.locale;
+    let catalog = theme::themes();
+    let mut names: Vec<&'static str> = Vec::new();
+    for dark in [false, true] {
+        for entry in catalog.list(dark) {
+            names.push(entry.name(locale));
+        }
+    }
+    assert_eq!(
+        names.len(),
+        16,
+        "the built-in catalog no longer holds sixteen themes: {names:?}"
+    );
+    let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+    let context = draw(&mut scene, &mut target);
+    let nodes = nodes_of(&context);
+    for name in &names {
+        assert!(
+            button(&nodes, name).is_some(),
+            "theme preview {name:?} is not a button on the Themes page; buttons: {:?}",
+            button_labels(&nodes)
+        );
+    }
+}
+
+/// Diagnostics holds the console with its level filter, log search, follow
+/// toggle and copy/clear actions next to the report actions.
+#[test]
+fn diagnostics_console_exposes_filter_search_and_copy_controls() {
+    let mut scene = Scene::new(Route::Diagnostics, false);
+    let locale = scene.state.settings.locale;
+    let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+    let context = draw(&mut scene, &mut target);
+    let nodes = nodes_of(&context);
+    assert!(
+        says(&nodes, i18n::t(locale, i18n::Msg::DiagnosticsConsole)),
+        "diagnostics lacks its heading"
+    );
+    assert!(
+        says(&nodes, i18n::t(locale, i18n::Msg::Console)),
+        "diagnostics lacks the console"
+    );
+    assert!(
+        says(&nodes, "Device: Pixel 8 Pro (Android 15)"),
+        "the console lays out no log rows"
+    );
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::CopyReport)).is_some(),
+        "diagnostics lost copy report; buttons: {:?}",
+        button_labels(&nodes)
+    );
+
+    let tree = context.accessibility();
+    let filter = i18n::t(locale, i18n::Msg::AllLevels);
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|(_, node)| { node.role() == Role::ComboBox && node.value() == Some(filter) }),
+        "the console has no level filter combo box showing {filter:?}"
+    );
+    let search = i18n::t(locale, i18n::Msg::SearchLogs);
+    assert!(
+        tree.nodes.iter().any(|(_, node)| {
+            node.role() == Role::TextInput && node.placeholder() == Some(search)
+        }),
+        "the console has no search text input with placeholder {search:?}"
+    );
+    assert!(
+        nodes.iter().any(|(role, label, ..)| {
+            *role == Role::CheckBox && label.as_deref() == Some(i18n::t(locale, i18n::Msg::Follow))
+        }),
+        "the console has no follow checkbox; nodes: {nodes:?}"
+    );
+    for msg in [i18n::Msg::Copy, i18n::Msg::ClearLogs] {
+        assert!(
+            button(&nodes, i18n::t(locale, msg)).is_some(),
+            "the console has no {msg:?} button; buttons: {:?}",
+            button_labels(&nodes)
+        );
+    }
+}
+
+/// Opens the recording confirmation the way the Record button does, then
+/// draws the running page: the dialog must be in the accessibility tree
+/// with its body and both actions, without starting anything by itself.
+struct RecordingConfirmApp {
+    scene: Scene,
+}
+
+impl App for RecordingConfirmApp {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        // `view::device::RECORD_DIALOG` is private to the view module; this
+        // is the key the live page declares its dialog under.
+        ui.open_dialog("record-confirm");
+        self.scene.ui(ui);
+    }
+}
+
+#[test]
+fn the_recording_confirmation_draws_offscreen() {
+    let mut app = RecordingConfirmApp {
+        scene: Scene::new(Route::Device, false),
+    };
+    let locale = app.scene.state.settings.locale;
+    let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+    let mut context = Context::new(theme::light());
+    context.frame(&mut target, &mut app);
+    context.frame(&mut target, &mut app);
+    let nodes = nodes_of(&context);
+    assert!(
+        context
+            .accessibility()
+            .nodes
+            .iter()
+            .any(|(_, node)| node.role() == Role::Dialog),
+        "the recording confirmation is not in the accessibility tree"
+    );
+    for msg in [i18n::Msg::RecordConfirmTitle, i18n::Msg::RecordConfirmBody] {
+        assert!(
+            says(&nodes, i18n::t(locale, msg)),
+            "the recording confirmation misses {msg:?}"
+        );
+    }
+    for msg in [i18n::Msg::PairCancel, i18n::Msg::RecordConfirmAction] {
+        assert!(
+            button(&nodes, i18n::t(locale, msg)).is_some(),
+            "the recording confirmation has no {msg:?} button; buttons: {:?}",
+            button_labels(&nodes)
+        );
+    }
+    assert!(
+        app.scene.commands.is_empty(),
+        "opening the recording confirmation already issued commands: {:?}",
+        app.scene.commands
+    );
+}
