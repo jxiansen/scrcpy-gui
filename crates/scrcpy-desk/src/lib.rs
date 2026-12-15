@@ -84,8 +84,9 @@ pub fn main_entry() -> Result<(), cpui::Error> {
             log(&mut state, LogLevel::Warn, "config", notice.clone());
         }
         let appearance = state.settings.appearance;
+        let theme = state.settings.theme.clone();
         let app = app::DeskApp::with_config(state, Box::new(FakeBackend::new()), loaded);
-        return cpui::run_in_background(app::root_options(appearance), app);
+        return cpui::run_in_background(app::root_options(appearance, &theme), app);
     }
 
     // Persisted settings first: the window options and the first frame both
@@ -123,12 +124,16 @@ pub fn main_entry() -> Result<(), cpui::Error> {
                 "scrcpy-desk: the supervisor could not start ({error}); using the demo backend"
             );
             let app = app::DeskApp::new(Box::new(FakeBackend::new()));
-            return cpui::run_in_background(app::root_options(appearance), app);
+            return cpui::run_in_background(
+                app::root_options(appearance, &state.settings.theme),
+                app,
+            );
         }
     };
 
+    let theme = state.settings.theme.clone();
     let app = app::DeskApp::with_persist(state, Box::new(backend), loaded, instance);
-    cpui::run_in_background(app::root_options(appearance), app)
+    cpui::run_in_background(app::root_options(appearance, &theme), app)
 }
 
 fn log(state: &mut DeskState, level: LogLevel, source: &'static str, text: String) {

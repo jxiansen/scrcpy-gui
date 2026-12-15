@@ -34,10 +34,11 @@ pub const MAIN_MIN_HEIGHT: u32 = 640;
 
 /// Options for the event loop. The window itself opens from `update` so the
 /// app can decide its lifecycle (tray mode, single instance).
-pub fn root_options(appearance: Appearance) -> Options {
+pub fn root_options(appearance: Appearance, theme: &theme::ThemeChoice) -> Options {
+    let (light, dark) = theme.pair();
     Options::new("Scrcpy Desk")
         .appearance(appearance)
-        .themes(theme::light(), theme::dark())
+        .themes(light, dark)
 }
 
 /// Brand glyph (256×256 PNG, same artwork as the .ico/tray icon) used as
@@ -46,15 +47,24 @@ pub fn root_options(appearance: Appearance) -> Options {
 static APP_ICON_PNG: &[u8] = include_bytes!("../icons/app-icon.png");
 
 /// Options for the main window, opened on the first `update` or by the tray.
-pub fn window_options(appearance: Appearance, window: Option<&WindowConfig>) -> Options {
+pub fn window_options(
+    appearance: Appearance,
+    theme: &theme::ThemeChoice,
+    window: Option<&WindowConfig>,
+    native_title_bar: bool,
+) -> Options {
     let (width, height) = window
         .and_then(WindowConfig::size)
         .unwrap_or((MAIN_WIDTH as f32, MAIN_HEIGHT as f32));
+    let (light, dark) = theme.pair();
     let mut options = Options::new("Scrcpy Desk")
         .size(width, height)
         .min_size(MAIN_MIN_WIDTH, MAIN_MIN_HEIGHT)
         .appearance(appearance)
-        .themes(theme::light(), theme::dark());
+        // The top bar draws the window's own controls, as Winc does: the
+        // system title bar is the black strip above the themed header.
+        .decorations(native_title_bar)
+        .themes(light, dark);
     if let Ok(icon) = cpui::Bitmap::from_png(APP_ICON_PNG) {
         options = options.icon(icon);
     }
@@ -459,7 +469,12 @@ impl DeskApp {
         self.reopening = true;
         app.open_window(
             Window::MAIN,
-            window_options(self.state.settings.appearance, self.window.as_ref()),
+            window_options(
+                self.state.settings.appearance,
+                &self.state.settings.theme,
+                self.window.as_ref(),
+                self.state.settings.native_title_bar,
+            ),
         );
     }
 
@@ -687,7 +702,12 @@ impl App for DeskApp {
             self.opened_once = true;
             app.open_window(
                 Window::MAIN,
-                window_options(self.state.settings.appearance, self.window.as_ref()),
+                window_options(
+                    self.state.settings.appearance,
+                    &self.state.settings.theme,
+                    self.window.as_ref(),
+                    self.state.settings.native_title_bar,
+                ),
             );
             return;
         }
@@ -756,10 +776,26 @@ mod tests {
     #[test]
     fn window_options_use_the_saved_size_and_clamp_to_the_minimum() {
         let saved = WindowConfig::new(10.0, 20.0, 1000.0, 700.0, false);
-        let options = window_options(Appearance::Dark, Some(&saved));
+        let options = window_options(
+            Appearance::Dark,
+            &theme::ThemeChoice::default(),
+            Some(&saved),
+            false,
+        );
         assert_eq!(options.size, (1000.0, 700.0));
         assert_eq!(options.min_size, Some((960.0, 640.0)));
         assert_eq!(options.appearance, Appearance::Dark);
+        assert!(!options.decorations, "the app draws its own title bar");
+        let native = window_options(
+            Appearance::Dark,
+            &theme::ThemeChoice::default(),
+            Some(&saved),
+            true,
+        );
+        assert!(
+            native.decorations,
+            "the system title bar is used when asked"
+        );
     }
 
     #[test]

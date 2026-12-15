@@ -666,7 +666,7 @@ auto_reconnect = true
 
 - 源语言 `en-US`。
 - 首发 `en-US` + `zh-CN`（人工校对）。
-- Phase 2 增加 `zh-TW`、`ja`、`ko`（CPUI 自带 Locale，翻译需人工 review）。
+- 后续只保留 `en-US` + `zh-CN` 两种语言；`zh-TW`、`ja`、`ko` 不再发布，`Locale::from_tag` 把任何 `zh` 标签归到简体中文，其余未知语言回退英文。
 - 不在 v1 发布德语/法语/西班牙语：CPUI 的 `Locale` 只有 5 种内置语言；如果只翻译应用文字而框架按钮仍是英文，会出现混合语言。未来要加，必须同时构造自定义 `Locale`（`Locale::en()` 逐字段替换）或等 CPUI 支持。
 - **RTL**：CPUI 0.2 能正确整形阿拉伯文/希伯来文，但布局不镜像。**v1 不发布 RTL 语言**；系统是阿拉伯语/希伯来语时回退英文。等 CPUI 路线图的“RTL 布局镜像”落地后，再加翻译、翻转图标、审查间距。不要做“半镜像”假支持。
 - 设备名/日志是用户数据，不翻译；设备名中的 Unicode 双向控制字符要剥离（`U+202A..U+202E`、`U+2066..U+2069`），防止日志/UI 欺骗，但保留合法的阿拉伯文/希伯来文文字。
@@ -1167,5 +1167,5 @@ scrcpy-desk/
 
 - **Phase 0–2 已实现并实测**：CPUI 外壳与三区布局、真实 Supervisor（adb/mDNS 轮询、每设备 actor、Job Object、1.2s 启动观察窗）、真机镜像启停且强杀无孤儿、首次启动自动下载钉住版本（SHA256 校验 + 白名单解压）、无线配对向导与自动重连退避、托盘/单实例/全局快捷键、持久化与窗口几何恢复、Recenter 接线、Fluent i18n（en-US/zh-CN）。
 - **工程组织**：core 与 app 合并为根 workspace 的两个 crate（`crates/scrcpy-desk-core`、`crates/scrcpy-desk`），门禁为 `cargo xtask ci`（替代方案设想的 Python 检查链）；视觉回归用 Offscreen golden + 无障碍树断言；NSIS 安装包经 cargo-packager 构建（`cargo xtask dist`）。
-- **Phase 3 已实现**：摄像头/虚拟显示/OTG 模式 UI 与真机枚举、NSIS 安装包（cargo-packager，`cargo xtask dist`）。仍在后续：Unix 平台的 PDEATHSIG 与托盘宿主（进程组已实现，Linux 整包交叉编译待 Linux CI）、zh-TW/ja/ko 语言包、应用自动更新、签名公证、摄像头 torch/zoom 控件。
+- **Phase 3 已实现**：摄像头/虚拟显示/OTG 模式 UI 与真机枚举、NSIS 安装包（cargo-packager，`cargo xtask dist`）。仍在后续：Unix 平台的 PDEATHSIG 与托盘宿主（进程组已实现，Linux 整包交叉编译待 Linux CI）、应用自动更新、签名公证、摄像头 torch/zoom 控件。
 - 仓库根目录的旧 Rune 实现已归档至 `legacy/`（不参与构建），当前架构与命令以根目录 `AGENTS.md` 为准。

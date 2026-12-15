@@ -14,9 +14,7 @@ use std::time::Instant;
 use cpui::{Scrollbar, Ui};
 
 use crate::backend::Command;
-use crate::state::{
-    CONSOLE_MAX_HEIGHT, CONSOLE_MIN_HEIGHT, DeskState, DeviceKey, MAIN_MIN_HEIGHT, Route,
-};
+use crate::state::{DeskState, DeviceKey, Route};
 
 /// Draws the whole window for this frame.
 pub fn render(
@@ -27,48 +25,27 @@ pub fn render(
     backend: &'static str,
 ) {
     let theme = ui.theme();
-    // Row clicks are collected and applied after the widget tree is built, so
-    // no closure holds a mutable borrow while it iterates the device list.
     let mut picks: Vec<DeviceKey> = Vec::new();
-    // The root has no parent, so this is the window's logical width; the rail
-    // collapses below 1000 px so the three 140 px selects keep their room and
-    // the right-aligned clock, buttons and badge stay inside the window
-    // (scheme §3.2).
-    let compact = ui.available_width() < widgets::RAIL_COMPACT_BELOW;
+    let width = ui.available_width();
+    let show_sidebar = !state.devices.is_empty() && width >= 720.0;
 
     ui.column().fill().bg(theme.background).children(|ui| {
-        // One add entry for the whole window (scheme §3.2): the rail no
-        // longer carries a second pairing button.
-        chrome::top_bar(ui, state, compact);
-        // The console is a pane under the main column with a draggable
-        // divider: whichever side the user drags, the other keeps its
-        // minimum, so neither the form nor the log is ever starved.
-        if state.console_open {
-            let mut height = state.console_height;
-            ui.resizable(&mut height)
-                .vertical()
-                .size_second()
-                .min(CONSOLE_MIN_HEIGHT)
-                .max(CONSOLE_MAX_HEIGHT)
-                .min_rest(MAIN_MIN_HEIGHT)
-                .first(|ui| shell(ui, state, commands, now, &mut picks, compact, backend))
-                .second(|ui| chrome::console(ui, state, commands));
-            state.console_height = height;
+        chrome::top_bar(ui, state);
+        if show_sidebar {
+            ui.row().w_fill().h_fill().children(|ui| {
+                chrome::sidebar(ui, state, commands, now, &mut picks);
+                ui.column().w(1).h_fill().bg(theme.border);
+                ui.column().w_fill().h_fill().children(|ui| {
+                    page(ui, state, commands, now, backend);
+                });
+            });
         } else {
-            shell(ui, state, commands, now, &mut picks, compact, backend);
-            chrome::console_collapsed(ui, state, commands);
+            page(ui, state, commands, now, backend);
         }
-        chrome::status_bar(ui, state, backend);
     });
 
-    // The pairing dialog is a window-level modal; declare it after the shell
-    // so it covers the whole window (scheme §3.4).
     pairing::dialog(ui, state, commands);
-    // So is the window-close confirmation, which `DeskApp::close_requested`
-    // can only ask for through the state.
     chrome::quit_confirm(ui, state);
-    // Toasts are window-level too: the reducer's queued feedback, plus the
-    // buttons a toast offers.
     toast::render(ui, state, commands);
 
     for key in picks {
@@ -76,39 +53,40 @@ pub fn render(
     }
 }
 
-/// The rail and the routed main column: everything above the console.
-fn shell(
+fn scroll_page<'a>(ui: &mut Ui<'a>, f: impl FnOnce(&mut Ui<'a>)) {
+    ui.scroll()
+        .fill()
+        .scrollbar(Scrollbar::Auto)
+        .children(|ui| {
+            ui.column()
+                .w_fill()
+                .items_center()
+                .px(20)
+                .py(18)
+                .children(|ui| f(ui));
+        });
+}
+
+fn page(
     ui: &mut Ui<'_>,
     state: &mut DeskState,
     commands: &mut Vec<Command>,
     now: Instant,
-    picks: &mut Vec<DeviceKey>,
-    compact: bool,
     backend: &'static str,
 ) {
-    let theme = ui.theme();
-    ui.row().fill().children(|ui| {
-        chrome::device_rail(ui, state, commands, now, picks, compact);
-        ui.column().w(1).h_fill().bg(theme.border);
-        // The scrollbar shows whenever the form is taller than the pane, so a
-        // clipped card reads as "scroll", not as "cut off".
-        ui.scroll()
-            .fill()
-            .scrollbar(Scrollbar::Auto)
-            .children(|ui| {
-                ui.column()
-                    .w_fill()
-                    .max_w(1080)
-                    .px(if compact { 14 } else { 20 })
-                    .py(20)
-                    .gap(14)
-                    .children(|ui| match state.route {
-                        Route::Device => device::page(ui, state, commands, now),
-                        Route::Settings => settings::page(ui, state, commands),
-                        Route::Diagnostics => diagnostics::page(ui, state, commands, now, backend),
-                    });
+    match state.route {
+        Route::Device => device::page(ui, state, commands, now),
+        Route::Advanced => {
+            scroll_page(ui, |ui| device::advanced_page(ui, state, commands, now));
+        }
+        Route::Settings => scroll_page(ui, |ui| settings::page(ui, state, commands)),
+        Route::Themes => scroll_page(ui, |ui| settings::themes_page(ui, state)),
+        Route::Diagnostics => {
+            scroll_page(ui, |ui| {
+                diagnostics::page(ui, state, commands, now, backend)
             });
-    });
+        }
+    }
 }
 
 #[cfg(test)]
@@ -149,17 +127,20 @@ mod tests {
         };
         harness.state.route = route;
         let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
-        let mut ctx = Context::new(match dark {
-            true => crate::theme::dark(),
-            false => crate::theme::light(),
-        });
+        let mut ctx = Context::new(harness.state.settings.theme.theme(dark));
         ctx.frame(&mut target, &mut harness).drawn
     }
 
     /// Every route lays out and draws in both themes.
     #[test]
     fn every_route_draws_offscreen() {
-        for route in [Route::Device, Route::Settings, Route::Diagnostics] {
+        for route in [
+            Route::Device,
+            Route::Advanced,
+            Route::Settings,
+            Route::Themes,
+            Route::Diagnostics,
+        ] {
             assert!(draw(route, false), "{route:?} did not draw in light mode");
             assert!(draw(route, true), "{route:?} did not draw in dark mode");
         }
@@ -216,5 +197,82 @@ mod tests {
         };
         assert!(says("手动连接"), "the dialog has no manual-connect section");
         assert!(says("调试地址"), "the manual-connect field is unlabelled");
+    }
+
+    /// The custom title bar buttons disappear when the user falls back to the
+    /// system title bar; otherwise the top bar would show two sets of controls.
+    #[test]
+    fn native_title_bar_hides_the_custom_window_controls() {
+        let labels_for = |native_title_bar: bool| -> Vec<String> {
+            let now = Instant::now();
+            let mut state = DeskState::demo(now);
+            state.settings.native_title_bar = native_title_bar;
+            let mut harness = Harness {
+                state,
+                commands: Vec::new(),
+                now,
+            };
+            let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+            let mut ctx = Context::new(harness.state.settings.theme.theme(false));
+            ctx.frame(&mut target, &mut harness);
+            ctx.frame(&mut target, &mut harness);
+            ctx.accessibility()
+                .nodes
+                .iter()
+                .filter_map(|(_, node)| node.label().map(str::to_owned))
+                .collect()
+        };
+        let custom = labels_for(false);
+        let native = labels_for(true);
+        let locale = crate::i18n::Locale::ZhCn;
+        for msg in [
+            crate::i18n::Msg::WindowMinimize,
+            crate::i18n::Msg::WindowMaximize,
+            crate::i18n::Msg::WindowClose,
+        ] {
+            let label = crate::i18n::t(locale, msg);
+            assert!(
+                custom.iter().any(|text| text == label),
+                "the custom title bar lacks {label:?}"
+            );
+            assert!(
+                !native.iter().any(|text| text == label),
+                "the native title bar still draws {label:?}"
+            );
+        }
+    }
+
+    /// Every built-in theme is an accessible button in the Settings theme
+    /// grid, not only a painted thumbnail.
+    #[test]
+    fn settings_offers_every_theme_as_a_button() {
+        let now = Instant::now();
+        let mut harness = Harness {
+            state: DeskState::demo(now),
+            commands: Vec::new(),
+            now,
+        };
+        harness.state.route = Route::Themes;
+        let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+        let mut ctx = Context::new(harness.state.settings.theme.theme(false));
+        ctx.frame(&mut target, &mut harness);
+        ctx.frame(&mut target, &mut harness);
+        let tree = ctx.accessibility();
+        let labels: Vec<&str> = tree
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.role() == cpui::accesskit::Role::Button)
+            .filter_map(|(_, node)| node.label())
+            .collect();
+        let locale = crate::i18n::Locale::ZhCn;
+        for dark in [false, true] {
+            for entry in crate::theme::themes().list(dark) {
+                let name = entry.name(locale);
+                assert!(
+                    labels.contains(&name),
+                    "the theme preview {name:?} is not a button"
+                );
+            }
+        }
     }
 }

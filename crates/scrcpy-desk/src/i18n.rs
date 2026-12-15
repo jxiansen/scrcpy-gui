@@ -1,8 +1,8 @@
 //! Localized copy: Fluent catalogs under `locales/`, installed through CPUI
 //! (`cpui::i18n`, scheme §4.6).
 //!
-//! `locales/en-US/app.ftl` is the source language; `zh-CN`, `zh-TW`, `ja` and
-//! `ko` are its translations. Every variable-free [`Msg`] is one message id
+//! `locales/en-US/app.ftl` is the source language; `zh-CN` is its translation.
+//! Every variable-free [`Msg`] is one message id
 //! from `id`, and every catalog must carry exactly those ids: the unit tests
 //! compare the files with [`Msg::ALL`] line by line.
 //!
@@ -27,70 +27,47 @@ use std::sync::OnceLock;
 
 use cpui::i18n::{Message, Translations};
 
-/// The locales the app ships: English, Simplified and Traditional Chinese,
-/// Japanese and Korean (scheme §4.6 Phase 2).
+/// The locales the app ships: English and Simplified Chinese (scheme §4.6).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Locale {
     #[default]
     En,
     ZhCn,
-    ZhTw,
-    Ja,
-    Ko,
 }
 
 impl Locale {
     /// Every locale, in display order for the Settings select. The per-locale
     /// tables are indexed by `locale as usize`, so this array must stay in
     /// discriminant order (a test checks it).
-    pub const ALL: [(Locale, &'static str); Locale::COUNT] = [
-        (Locale::En, "English"),
-        (Locale::ZhCn, "简体中文"),
-        (Locale::ZhTw, "繁體中文"),
-        (Locale::Ja, "日本語"),
-        (Locale::Ko, "한국어"),
-    ];
+    pub const ALL: [(Locale, &'static str); Locale::COUNT] =
+        [(Locale::En, "English"), (Locale::ZhCn, "简体中文")];
 
     /// Number of locales; the per-locale lookup tables have this many slots.
-    pub const COUNT: usize = 5;
+    pub const COUNT: usize = 2;
 
     /// The BCP 47 tag written to `config.toml`.
     pub fn tag(self) -> &'static str {
         match self {
             Locale::En => "en",
             Locale::ZhCn => "zh-CN",
-            Locale::ZhTw => "zh-TW",
-            Locale::Ja => "ja",
-            Locale::Ko => "ko",
         }
     }
 
     /// Parses a persisted or system tag; unknown languages fall back to
-    /// English. `zh` without a script or region is Simplified, as before;
-    /// `Hant`, `TW`, `HK` and `MO` select Traditional Chinese.
+    /// English. Every `zh` tag maps to Simplified Chinese, the only Chinese
+    /// the app ships.
     pub fn from_tag(tag: &str) -> Locale {
         // Drop a POSIX encoding (`.UTF-8`) or modifier (`@euro`) first.
         let tag = tag.split(['.', '@']).next().unwrap_or_default();
-        let mut parts = tag.split(['-', '_']).map(str::to_ascii_lowercase);
-        match parts.next().unwrap_or_default().as_str() {
+        match tag
+            .split(['-', '_'])
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str()
+        {
             "en" => Locale::En,
-            "ja" => Locale::Ja,
-            "ko" => Locale::Ko,
-            "zh" => {
-                let mut traditional = false;
-                for part in parts {
-                    match part.as_str() {
-                        "hans" => return Locale::ZhCn,
-                        "hant" | "tw" | "hk" | "mo" => traditional = true,
-                        _ => {}
-                    }
-                }
-                if traditional {
-                    Locale::ZhTw
-                } else {
-                    Locale::ZhCn
-                }
-            }
+            "zh" => Locale::ZhCn,
             _ => Locale::En,
         }
     }
@@ -345,11 +322,65 @@ pub enum Msg {
     ToolPathsApplyHint,
     SettingsTopBarHint,
     Undo,
+    // 主题：16 套内置主题，外加设置页的分组标签。
+    Theme,
+    ThemeLight,
+    ThemeDark,
+    ThemeDay,
+    ThemeXuan,
+    ThemeSky,
+    ThemePaper,
+    ThemeVermilion,
+    ThemeMist,
+    ThemeVeilSnow,
+    ThemeVeilLinen,
+    ThemeNight,
+    ThemeRidge,
+    ThemeInk,
+    ThemeEmber,
+    ThemeMidnight,
+    ThemeDusk,
+    ThemeVeilNight,
+    ThemeVeilUmber,
+    // 自绘标题栏的窗口按钮。
+    WindowMinimize,
+    WindowMaximize,
+    WindowRestore,
+    WindowClose,
+    // 主题缩略图网格与系统标题栏回退。
+    ThemeHint,
+    ThemeSavedLight,
+    ThemeSavedDark,
+    NativeTitleBar,
+    NativeTitleBarHint,
+    // 简化后的主流程、高级设置、外观主题页与诊断页。
+    ConnectTitle,
+    LaunchSettingsHint,
+    AppearanceThemes,
+    ChangeTheme,
+    DiagnosticsConsole,
+    Back,
+    Done,
+    ExternalWindowTitle,
+    ExternalWindowHint,
+    RecenterHint,
+    RecordConfirmTitle,
+    RecordConfirmBody,
+    RecordConfirmAction,
+    KeepAwakeHint,
+    TurnScreenOffHint,
+    ReadOnlyHint,
+    AlwaysOnTopHint,
+    FullscreenHint,
+    PairNeedsFields,
+    ConnectNeedsAddress,
+    AdvancedSettings,
+    ManualPaths,
 }
 
 impl Msg {
     /// One entry per variant: the per-locale tables are indexed by `as usize`.
-    pub const COUNT: usize = 227;
+    pub const COUNT: usize = 277;
 
     /// Every variant, in declaration order. `t` indexes the table with
     /// `msg as usize`, and a test keeps this array aligned with the
@@ -582,6 +613,56 @@ impl Msg {
         Msg::ToolPathsApplyHint,
         Msg::SettingsTopBarHint,
         Msg::Undo,
+        Msg::Theme,
+        Msg::ThemeLight,
+        Msg::ThemeDark,
+        Msg::ThemeDay,
+        Msg::ThemeXuan,
+        Msg::ThemeSky,
+        Msg::ThemePaper,
+        Msg::ThemeVermilion,
+        Msg::ThemeMist,
+        Msg::ThemeVeilSnow,
+        Msg::ThemeVeilLinen,
+        Msg::ThemeNight,
+        Msg::ThemeRidge,
+        Msg::ThemeInk,
+        Msg::ThemeEmber,
+        Msg::ThemeMidnight,
+        Msg::ThemeDusk,
+        Msg::ThemeVeilNight,
+        Msg::ThemeVeilUmber,
+        Msg::WindowMinimize,
+        Msg::WindowMaximize,
+        Msg::WindowRestore,
+        Msg::WindowClose,
+        Msg::ThemeHint,
+        Msg::ThemeSavedLight,
+        Msg::ThemeSavedDark,
+        Msg::NativeTitleBar,
+        Msg::NativeTitleBarHint,
+        Msg::ConnectTitle,
+        Msg::LaunchSettingsHint,
+        Msg::AppearanceThemes,
+        Msg::ChangeTheme,
+        Msg::DiagnosticsConsole,
+        Msg::Back,
+        Msg::Done,
+        Msg::ExternalWindowTitle,
+        Msg::ExternalWindowHint,
+        Msg::RecenterHint,
+        Msg::RecordConfirmTitle,
+        Msg::RecordConfirmBody,
+        Msg::RecordConfirmAction,
+        Msg::KeepAwakeHint,
+        Msg::TurnScreenOffHint,
+        Msg::ReadOnlyHint,
+        Msg::AlwaysOnTopHint,
+        Msg::FullscreenHint,
+        Msg::PairNeedsFields,
+        Msg::ConnectNeedsAddress,
+        Msg::AdvancedSettings,
+        Msg::ManualPaths,
     ];
 }
 
@@ -622,7 +703,7 @@ pub fn install() {
     let _ = tables();
 }
 
-/// "2 devices" / "2 台设备" / "2 台裝置" / "2 台のデバイス" / "기기 2개".
+/// "2 devices" / "2 台设备".
 pub fn devices_count(locale: Locale, count: usize) -> String {
     match locale {
         Locale::En => match count {
@@ -630,13 +711,10 @@ pub fn devices_count(locale: Locale, count: usize) -> String {
             _ => format!("{count} devices"),
         },
         Locale::ZhCn => format!("{count} 台设备"),
-        Locale::ZhTw => format!("{count} 台裝置"),
-        Locale::Ja => format!("{count} 台のデバイス"),
-        Locale::Ko => format!("기기 {count}개"),
     }
 }
 
-/// "1 session" / "1 个会话" / "1 個工作階段" / "1 個のセッション" / "세션 1개".
+/// "1 session" / "1 个会话".
 pub fn sessions_count(locale: Locale, count: usize) -> String {
     match locale {
         Locale::En => match count {
@@ -644,72 +722,51 @@ pub fn sessions_count(locale: Locale, count: usize) -> String {
             _ => format!("{count} sessions"),
         },
         Locale::ZhCn => format!("{count} 个会话"),
-        Locale::ZhTw => format!("{count} 個工作階段"),
-        Locale::Ja => format!("{count} 個のセッション"),
-        Locale::Ko => format!("세션 {count}개"),
     }
 }
 
-/// "Records to D:\\captures\\clip.mkv" and its translations: the record path
+/// "Records to D:\\captures\\clip.mkv" and its translation: the record path
 /// already names a file, so it is used as typed.
 pub fn record_file_kept(locale: Locale, path: &str) -> String {
     match locale {
         Locale::En => format!("Records to {path}"),
         Locale::ZhCn => format!("录制到 {path}"),
-        Locale::ZhTw => format!("錄製到 {path}"),
-        Locale::Ja => format!("{path} に録画します"),
-        Locale::Ko => format!("{path}에 녹화합니다"),
     }
 }
 
-/// "A folder gets scrcpy_<serial>_<time>.mkv" and its translations: the record
+/// "A folder gets scrcpy_<serial>_<time>.mkv" and its translation: the record
 /// path is a folder, so the supervisor names the file.
 pub fn record_file_generated(locale: Locale, serial: &str) -> String {
     match locale {
         Locale::En => format!("A folder gets scrcpy_{serial}_<time>.mkv"),
         Locale::ZhCn => format!("文件夹会生成 scrcpy_{serial}_<时间>.mkv"),
-        Locale::ZhTw => format!("資料夾會產生 scrcpy_{serial}_<時間>.mkv"),
-        Locale::Ja => format!("フォルダーの場合は scrcpy_{serial}_<時刻>.mkv が作られます"),
-        Locale::Ko => format!("폴더에는 scrcpy_{serial}_<시각>.mkv 파일이 만들어집니다"),
     }
 }
 
-/// "Reconnecting (3/5)" and its translations, for the sidebar row.
+/// "Reconnecting (3/5)" and its translation, for the sidebar row.
 pub fn wireless_reconnecting(locale: Locale, attempt: u8, max: u8) -> String {
     match locale {
         Locale::En => format!("Reconnecting ({attempt}/{max})"),
         Locale::ZhCn => format!("重连中 ({attempt}/{max})"),
-        Locale::ZhTw => format!("重新連線中 ({attempt}/{max})"),
-        Locale::Ja => format!("再接続中 ({attempt}/{max})"),
-        Locale::Ko => format!("다시 연결 중 ({attempt}/{max})"),
     }
 }
 
 // -- Catalogs ----------------------------------------------------------------
 //
 // The catalogs are embedded, so a release build ships them and a test build
-// reads the same text. `en-US` is the source language; `zh-CN`, `zh-TW`, `ja`
-// and `ko` are translations (scheme §4.6).
+// reads the same text. `en-US` is the source language; `zh-CN` is its
+// translation (scheme §4.6).
 
 /// Source language.
 const EN_FTL: &str = include_str!("../locales/en-US/app.ftl");
 /// Simplified Chinese, reviewed by hand.
 const ZH_CN_FTL: &str = include_str!("../locales/zh-CN/app.ftl");
-/// Traditional Chinese, converted from zh-CN with Taiwan terms.
-const ZH_TW_FTL: &str = include_str!("../locales/zh-TW/app.ftl");
-/// Japanese.
-const JA_FTL: &str = include_str!("../locales/ja/app.ftl");
-/// Korean.
-const KO_FTL: &str = include_str!("../locales/ko/app.ftl");
 
 /// The app's catalogs, source language first.
 fn translations() -> Translations {
     Translations::new()
         .add("en-US", EN_FTL)
         .add("zh-CN", ZH_CN_FTL)
-        .add("zh-TW", ZH_TW_FTL)
-        .add("ja", JA_FTL)
-        .add("ko", KO_FTL)
 }
 
 /// The catalog tag of a locale. Not [`Locale::tag`], which is the persisted
@@ -718,9 +775,6 @@ fn catalog_tag(locale: Locale) -> &'static str {
     match locale {
         Locale::En => "en-US",
         Locale::ZhCn => "zh-CN",
-        Locale::ZhTw => "zh-TW",
-        Locale::Ja => "ja",
-        Locale::Ko => "ko",
     }
 }
 
@@ -728,9 +782,6 @@ fn catalog_source(locale: Locale) -> &'static str {
     match locale {
         Locale::En => EN_FTL,
         Locale::ZhCn => ZH_CN_FTL,
-        Locale::ZhTw => ZH_TW_FTL,
-        Locale::Ja => JA_FTL,
-        Locale::Ko => KO_FTL,
     }
 }
 
@@ -1012,6 +1063,56 @@ fn id(msg: Msg) -> &'static str {
         Msg::ToolPathsApplyHint => "tool-paths-apply-hint",
         Msg::SettingsTopBarHint => "settings-top-bar-hint",
         Msg::Undo => "undo",
+        Msg::Theme => "theme",
+        Msg::ThemeLight => "theme-light",
+        Msg::ThemeDark => "theme-dark",
+        Msg::ThemeDay => "theme-name-day",
+        Msg::ThemeXuan => "theme-name-xuan",
+        Msg::ThemeSky => "theme-name-sky",
+        Msg::ThemePaper => "theme-name-paper",
+        Msg::ThemeVermilion => "theme-name-vermilion",
+        Msg::ThemeMist => "theme-name-mist",
+        Msg::ThemeVeilSnow => "theme-name-veil-snow",
+        Msg::ThemeVeilLinen => "theme-name-veil-linen",
+        Msg::ThemeNight => "theme-name-night",
+        Msg::ThemeRidge => "theme-name-ridge",
+        Msg::ThemeInk => "theme-name-ink",
+        Msg::ThemeEmber => "theme-name-ember",
+        Msg::ThemeMidnight => "theme-name-midnight",
+        Msg::ThemeDusk => "theme-name-dusk",
+        Msg::ThemeVeilNight => "theme-name-veil-night",
+        Msg::ThemeVeilUmber => "theme-name-veil-umber",
+        Msg::WindowMinimize => "window-minimize",
+        Msg::WindowMaximize => "window-maximize",
+        Msg::WindowRestore => "window-restore",
+        Msg::WindowClose => "window-close",
+        Msg::ThemeHint => "theme-hint",
+        Msg::ThemeSavedLight => "theme-saved-light",
+        Msg::ThemeSavedDark => "theme-saved-dark",
+        Msg::NativeTitleBar => "native-title-bar",
+        Msg::NativeTitleBarHint => "native-title-bar-hint",
+        Msg::ConnectTitle => "connect-title",
+        Msg::LaunchSettingsHint => "launch-settings-hint",
+        Msg::AppearanceThemes => "appearance-themes",
+        Msg::ChangeTheme => "change-theme",
+        Msg::DiagnosticsConsole => "diagnostics-console",
+        Msg::Back => "back",
+        Msg::Done => "done",
+        Msg::ExternalWindowTitle => "external-window-title",
+        Msg::ExternalWindowHint => "external-window-hint",
+        Msg::RecenterHint => "recenter-hint",
+        Msg::RecordConfirmTitle => "record-confirm-title",
+        Msg::RecordConfirmBody => "record-confirm-body",
+        Msg::RecordConfirmAction => "record-confirm-action",
+        Msg::KeepAwakeHint => "keep-awake-hint",
+        Msg::TurnScreenOffHint => "turn-screen-off-hint",
+        Msg::ReadOnlyHint => "read-only-hint",
+        Msg::AlwaysOnTopHint => "always-on-top-hint",
+        Msg::FullscreenHint => "fullscreen-hint",
+        Msg::PairNeedsFields => "pair-needs-fields",
+        Msg::ConnectNeedsAddress => "connect-needs-address",
+        Msg::AdvancedSettings => "advanced-settings",
+        Msg::ManualPaths => "manual-paths",
     }
 }
 
@@ -1245,6 +1346,56 @@ fn debug_name(msg: Msg) -> &'static str {
         Msg::ToolPathsApplyHint => "ToolPathsApplyHint",
         Msg::SettingsTopBarHint => "SettingsTopBarHint",
         Msg::Undo => "Undo",
+        Msg::Theme => "Theme",
+        Msg::ThemeLight => "ThemeLight",
+        Msg::ThemeDark => "ThemeDark",
+        Msg::ThemeDay => "ThemeDay",
+        Msg::ThemeXuan => "ThemeXuan",
+        Msg::ThemeSky => "ThemeSky",
+        Msg::ThemePaper => "ThemePaper",
+        Msg::ThemeVermilion => "ThemeVermilion",
+        Msg::ThemeMist => "ThemeMist",
+        Msg::ThemeVeilSnow => "ThemeVeilSnow",
+        Msg::ThemeVeilLinen => "ThemeVeilLinen",
+        Msg::ThemeNight => "ThemeNight",
+        Msg::ThemeRidge => "ThemeRidge",
+        Msg::ThemeInk => "ThemeInk",
+        Msg::ThemeEmber => "ThemeEmber",
+        Msg::ThemeMidnight => "ThemeMidnight",
+        Msg::ThemeDusk => "ThemeDusk",
+        Msg::ThemeVeilNight => "ThemeVeilNight",
+        Msg::ThemeVeilUmber => "ThemeVeilUmber",
+        Msg::WindowMinimize => "WindowMinimize",
+        Msg::WindowMaximize => "WindowMaximize",
+        Msg::WindowRestore => "WindowRestore",
+        Msg::WindowClose => "WindowClose",
+        Msg::ThemeHint => "ThemeHint",
+        Msg::ThemeSavedLight => "ThemeSavedLight",
+        Msg::ThemeSavedDark => "ThemeSavedDark",
+        Msg::NativeTitleBar => "NativeTitleBar",
+        Msg::NativeTitleBarHint => "NativeTitleBarHint",
+        Msg::ConnectTitle => "ConnectTitle",
+        Msg::LaunchSettingsHint => "LaunchSettingsHint",
+        Msg::AppearanceThemes => "AppearanceThemes",
+        Msg::ChangeTheme => "ChangeTheme",
+        Msg::DiagnosticsConsole => "DiagnosticsConsole",
+        Msg::Back => "Back",
+        Msg::Done => "Done",
+        Msg::ExternalWindowTitle => "ExternalWindowTitle",
+        Msg::ExternalWindowHint => "ExternalWindowHint",
+        Msg::RecenterHint => "RecenterHint",
+        Msg::RecordConfirmTitle => "RecordConfirmTitle",
+        Msg::RecordConfirmBody => "RecordConfirmBody",
+        Msg::RecordConfirmAction => "RecordConfirmAction",
+        Msg::KeepAwakeHint => "KeepAwakeHint",
+        Msg::TurnScreenOffHint => "TurnScreenOffHint",
+        Msg::ReadOnlyHint => "ReadOnlyHint",
+        Msg::AlwaysOnTopHint => "AlwaysOnTopHint",
+        Msg::FullscreenHint => "FullscreenHint",
+        Msg::PairNeedsFields => "PairNeedsFields",
+        Msg::ConnectNeedsAddress => "ConnectNeedsAddress",
+        Msg::AdvancedSettings => "AdvancedSettings",
+        Msg::ManualPaths => "ManualPaths",
     }
 }
 
@@ -1274,13 +1425,8 @@ mod tests {
     }
 
     /// Every shipped catalog with its locale, in [`Locale::ALL`] order.
-    const CATALOGS: [(Locale, &str); Locale::COUNT] = [
-        (Locale::En, EN_FTL),
-        (Locale::ZhCn, ZH_CN_FTL),
-        (Locale::ZhTw, ZH_TW_FTL),
-        (Locale::Ja, JA_FTL),
-        (Locale::Ko, KO_FTL),
-    ];
+    const CATALOGS: [(Locale, &str); Locale::COUNT] =
+        [(Locale::En, EN_FTL), (Locale::ZhCn, ZH_CN_FTL)];
 
     #[test]
     fn every_catalog_covers_every_message() {
@@ -1346,59 +1492,10 @@ mod tests {
     fn sample_messages_read_naturally() {
         assert_eq!(t(Locale::En, Msg::Start), "Start mirroring");
         assert_eq!(t(Locale::ZhCn, Msg::Start), "开始镜像");
-        assert_eq!(t(Locale::ZhTw, Msg::Start), "開始鏡像");
-        assert_eq!(t(Locale::Ja, Msg::Start), "ミラーリングを開始");
-        assert_eq!(t(Locale::Ko, Msg::Start), "미러링 시작");
         assert_eq!(t(Locale::En, Msg::Stop), "Stop");
         assert_eq!(t(Locale::ZhCn, Msg::Stop), "停止");
-        assert_eq!(t(Locale::Ja, Msg::Stop), "停止");
-        assert_eq!(t(Locale::Ko, Msg::Stop), "중지");
         assert_eq!(t(Locale::En, Msg::AppName), "Scrcpy Desk");
         assert_eq!(t(Locale::ZhCn, Msg::AppName), "Scrcpy Desk");
-        assert_eq!(t(Locale::Ja, Msg::AppName), "Scrcpy Desk");
-    }
-
-    #[test]
-    fn traditional_chinese_uses_taiwan_terms() {
-        // zh-TW is a conversion of zh-CN, not a retranslation of English:
-        // these pairs pin the Taiwan vocabulary the conversion must use.
-        for (msg, simplified, traditional) in [
-            (Msg::Settings, "设置", "設定"),
-            (Msg::Devices, "设备", "裝置"),
-            (Msg::OpenLogDirectory, "打开日志目录", "開啟日誌資料夾"),
-            (Msg::RecordDir, "录像目录", "錄影資料夾"),
-            (Msg::ReadOnly, "只读", "唯讀"),
-            (Msg::Fullscreen, "全屏", "全螢幕"),
-            (Msg::GlobalHotkey, "全局快捷键", "全域快速鍵"),
-            (Msg::CloseBehaviorTray, "收进托盘", "縮到系統匣"),
-            (Msg::ScrcpyPath, "scrcpy 可执行文件", "scrcpy 執行檔"),
-            (Msg::WirelessConnected, "已连接", "已連線"),
-        ] {
-            assert_eq!(
-                t(Locale::ZhCn, msg),
-                simplified,
-                "zh-CN changed for {msg:?}"
-            );
-            assert_eq!(
-                t(Locale::ZhTw, msg),
-                traditional,
-                "zh-TW uses mainland terms for {msg:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn traditional_chinese_has_no_simplified_only_characters() {
-        // Characters that exist only in Simplified Chinese; any of them in the
-        // zh-TW text means a missed conversion.
-        const SIMPLIFIED_ONLY: &str = "设备连线档录镜开关语显视统进复择个为无现\
-            别删应启闭转换码图标确错误试户级网络览请问让该页项击键执续软运过还对时间读写";
-        for msg in Msg::ALL {
-            let text = t(Locale::ZhTw, msg);
-            if let Some(found) = text.chars().find(|c| SIMPLIFIED_ONLY.contains(*c)) {
-                panic!("{} keeps the simplified character {found}: {text}", id(msg));
-            }
-        }
     }
 
     #[test]
@@ -1419,7 +1516,12 @@ mod tests {
     #[test]
     fn table_index_matches_variant_order() {
         assert_eq!(Msg::ALL.len(), Msg::COUNT);
-        assert_eq!(Msg::Undo as usize + 1, Msg::COUNT);
+        // The last variant is the highest discriminant, so the count follows
+        // from it without naming which variant that is.
+        assert_eq!(
+            *Msg::ALL.last().expect("ALL is not empty") as usize + 1,
+            Msg::COUNT
+        );
         for (index, msg) in Msg::ALL.iter().enumerate() {
             assert_eq!(*msg as usize, index, "{msg:?} is out of order in ALL");
         }
@@ -1431,10 +1533,7 @@ mod tests {
 
     #[test]
     fn language_choices_use_each_languages_own_name() {
-        assert_eq!(
-            Locale::ALL.map(|(_, name)| name),
-            ["English", "简体中文", "繁體中文", "日本語", "한국어"]
-        );
+        assert_eq!(Locale::ALL.map(|(_, name)| name), ["English", "简体中文"]);
     }
 
     #[test]
@@ -1462,27 +1561,21 @@ mod tests {
         }
         assert_eq!(Locale::En.tag(), "en");
         assert_eq!(Locale::ZhCn.tag(), "zh-CN");
-        assert_eq!(Locale::ZhTw.tag(), "zh-TW");
-        assert_eq!(Locale::Ja.tag(), "ja");
-        assert_eq!(Locale::Ko.tag(), "ko");
         assert_eq!(Locale::from_tag("zh-CN"), Locale::ZhCn);
         assert_eq!(Locale::from_tag("zh-cn"), Locale::ZhCn);
         assert_eq!(Locale::from_tag("zh-Hans-CN"), Locale::ZhCn);
         assert_eq!(Locale::from_tag("zh"), Locale::ZhCn);
-        assert_eq!(Locale::from_tag("zh-TW"), Locale::ZhTw);
-        assert_eq!(Locale::from_tag("zh_TW.UTF-8"), Locale::ZhTw);
-        assert_eq!(Locale::from_tag("zh-Hant-TW"), Locale::ZhTw);
-        assert_eq!(Locale::from_tag("zh-Hant"), Locale::ZhTw);
-        assert_eq!(Locale::from_tag("zh-HK"), Locale::ZhTw);
-        assert_eq!(Locale::from_tag("ja"), Locale::Ja);
-        assert_eq!(Locale::from_tag("ja-JP"), Locale::Ja);
-        assert_eq!(Locale::from_tag("ko-KR"), Locale::Ko);
+        // Every Chinese tag maps to the one Chinese the app ships.
+        assert_eq!(Locale::from_tag("zh-TW"), Locale::ZhCn);
+        assert_eq!(Locale::from_tag("zh_TW.UTF-8"), Locale::ZhCn);
+        assert_eq!(Locale::from_tag("zh-Hant"), Locale::ZhCn);
+        // Languages without a catalog fall back to English.
+        assert_eq!(Locale::from_tag("ja"), Locale::En);
+        assert_eq!(Locale::from_tag("ja-JP"), Locale::En);
+        assert_eq!(Locale::from_tag("ko-KR"), Locale::En);
         assert_eq!(Locale::from_tag("en-US"), Locale::En);
         assert_eq!(Locale::from_tag("de-DE"), Locale::En);
         assert_eq!(catalog_tag(Locale::En), "en-US");
         assert_eq!(catalog_tag(Locale::ZhCn), "zh-CN");
-        assert_eq!(catalog_tag(Locale::ZhTw), "zh-TW");
-        assert_eq!(catalog_tag(Locale::Ja), "ja");
-        assert_eq!(catalog_tag(Locale::Ko), "ko");
     }
 }

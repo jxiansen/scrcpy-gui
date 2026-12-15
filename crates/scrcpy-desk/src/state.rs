@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::backend::Command;
 use crate::i18n::{self, Locale, Msg};
+use crate::theme::ThemeChoice;
 
 /// Stable per-device identity: the adb serial.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -242,7 +243,9 @@ impl Device {
 pub enum Route {
     #[default]
     Device,
+    Advanced,
     Settings,
+    Themes,
     Diagnostics,
 }
 
@@ -280,6 +283,7 @@ impl LogLevel {
 pub enum LogFilter {
     #[default]
     All,
+    Debug,
     Info,
     Warn,
     Error,
@@ -288,7 +292,7 @@ pub enum LogFilter {
 impl LogFilter {
     pub fn accepts(self, level: LogLevel) -> bool {
         match self {
-            LogFilter::All => true,
+            LogFilter::All | LogFilter::Debug => true,
             LogFilter::Info => level.rank() >= LogLevel::Info.rank(),
             LogFilter::Warn => level.rank() >= LogLevel::Warn.rank(),
             LogFilter::Error => level.rank() >= LogLevel::Error.rank(),
@@ -1183,18 +1187,24 @@ pub enum TrayAction {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub appearance: Appearance,
+    /// 选中的主题，按外观分开保存；`None` 用该外观的默认主题。
+    pub theme: ThemeChoice,
     pub locale: Locale,
     pub scrcpy_path: String,
     pub adb_path: String,
     pub record_dir: String,
     pub close_behavior: CloseBehavior,
     pub hotkey_enabled: bool,
+    /// Use the system title bar instead of the app's own; takes effect on the
+    /// next launch because CPUI creates decorations with the window.
+    pub native_title_bar: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Settings {
             appearance: Appearance::System,
+            theme: ThemeChoice::default(),
             // The scheme is written with Chinese copy; English is one select away.
             locale: Locale::ZhCn,
             scrcpy_path: String::from(r"C:\tools\scrcpy\scrcpy.exe"),
@@ -1202,6 +1212,7 @@ impl Default for Settings {
             record_dir: String::from(r"C:\Users\Public\Videos\scrcpy"),
             close_behavior: CloseBehavior::Quit,
             hotkey_enabled: true,
+            native_title_bar: false,
         }
     }
 }
@@ -1275,6 +1286,9 @@ pub struct DeskState {
     /// A first click on "Reset to defaults" arms this; the second click is
     /// the confirmation, because the tuned draft cannot be undone.
     pub reset_confirm: bool,
+    /// The manual tool path and folder fields inside Settings, folded away
+    /// while the automatically discovered tools are healthy.
+    pub tools_manual_open: bool,
     /// One-line tool-download progress for the status bar, while the
     /// pinned scrcpy download runs; cleared once the tools report ready.
     pub tools_download: Option<String>,
@@ -1382,6 +1396,7 @@ impl DeskState {
             recording_open: false,
             camera_advanced_open: false,
             reset_confirm: false,
+            tools_manual_open: false,
             tools_download: None,
             last_forgotten: None,
             next_log_seq: 0,
@@ -1437,6 +1452,7 @@ impl DeskState {
             recording_open: false,
             camera_advanced_open: false,
             reset_confirm: false,
+            tools_manual_open: false,
             tools_download: None,
             last_forgotten: None,
             next_log_seq: 0,

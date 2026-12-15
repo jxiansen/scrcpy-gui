@@ -1,4 +1,6 @@
-//! The Diagnostics route: versions, adb state, the device table and the report.
+//! Diagnostics and console: versions, adb state, the device table, the
+//! report actions, update check and the log card. Kept out of the main flow
+//! until something needs troubleshooting.
 
 use std::time::Instant;
 
@@ -6,8 +8,8 @@ use cpui::{IconName, Ui};
 
 use crate::backend::Command;
 use crate::i18n::{self, Msg, t};
-use crate::state::{DeskState, Phase, UpdateStatus, format_hms};
-use crate::view::widgets;
+use crate::state::{DeskState, Phase, Route, UpdateStatus, format_hms};
+use crate::view::{chrome, widgets};
 
 pub fn page(
     ui: &mut Ui<'_>,
@@ -19,8 +21,24 @@ pub fn page(
     let theme = ui.theme();
     let locale = state.settings.locale;
 
-    ui.column().w_fill().max_w(780).gap(14).children(|ui| {
-        ui.heading(t(locale, Msg::Diagnostics));
+    ui.column().w_fill().max_w(720).gap(12).children(|ui| {
+        ui.row().w_fill().items_start().children(|ui| {
+            ui.column().w_fill().gap(2).children(|ui| {
+                if ui
+                    .button(format!("← {}", t(locale, Msg::Back)))
+                    .small()
+                    .ghost()
+                    .clicked()
+                {
+                    state.route = Route::Settings;
+                }
+                ui.heading(t(locale, Msg::DiagnosticsConsole));
+                widgets::note(ui, t(locale, Msg::DiagnosticsHint));
+            });
+            if ui.button(t(locale, Msg::Done)).small().outline().clicked() {
+                state.route = Route::Settings;
+            }
+        });
 
         ui.column()
             .w_fill()
@@ -65,15 +83,18 @@ pub fn page(
                 widgets::kv(ui, t(locale, Msg::Backend), backend);
             });
 
-        widgets::section(ui, t(locale, Msg::Devices));
         ui.column()
             .w_fill()
-            .p(10)
-            .gap(4)
+            .p(12)
+            .gap(5)
             .bg(theme.surface)
             .border(1, theme.border)
             .rounded_md()
             .children(|ui| {
+                widgets::section(ui, t(locale, Msg::Devices));
+                if state.devices.is_empty() {
+                    widgets::note(ui, t(locale, Msg::NoDevices));
+                }
                 for device in state.devices.iter() {
                     let status = device.status();
                     let (color, msg) = widgets::status_look(status, &theme);
@@ -97,7 +118,7 @@ pub fn page(
                 }
             });
 
-        ui.row().w_fill().gap(8).children(|ui| {
+        ui.row().w_fill().gap(8).items_center().children(|ui| {
             if ui
                 .button(t(locale, Msg::CopyReport))
                 .icon(IconName::Copy)
@@ -105,7 +126,6 @@ pub fn page(
                 .primary()
                 .clicked()
             {
-                // The report is pure state text; copying is a UI action.
                 ui.copy_text(state.report(now, backend));
                 ui.toast(t(locale, Msg::ToastReportCopied)).success();
                 commands.push(Command::CopyReport);
@@ -143,15 +163,13 @@ pub fn page(
                 widgets::kv(
                     ui,
                     t(locale, Msg::UpdateAvailable),
-                    &format!("{version} — {url}"),
+                    &format!("{version} · {url}"),
                 );
             }
             Some(UpdateStatus::UpToDate { version }) => {
                 widgets::kv(ui, t(locale, Msg::UpdateUpToDate), version);
             }
             Some(UpdateStatus::Unavailable { reason }) => {
-                // The supervisor reports a machine-readable code; the
-                // page owes the user the sentence behind it.
                 let text = match reason.as_str() {
                     "not-configured" => t(locale, Msg::UpdateNotConfigured),
                     "fetch-failed" => t(locale, Msg::UpdateFetchFailed),
@@ -161,6 +179,7 @@ pub fn page(
             }
             None => {}
         }
-        widgets::note(ui, t(locale, Msg::DiagnosticsHint));
+
+        chrome::console_section(ui, state, commands);
     });
 }

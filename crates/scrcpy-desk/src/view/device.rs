@@ -1,8 +1,10 @@
-//! The Device route: header, action bar, session summary and launch settings.
+//! The Device route: one screen that changes with the phone's state — connect,
+//! start, or control the running session. Launch parameters live one level
+//! down in [`advanced_page`].
 
 use std::time::Instant;
 
-use cpui::{IconName, Ui};
+use cpui::{Color, IconName, Rect, Theme, Ui};
 
 use crate::backend::Command;
 use crate::i18n::{Locale, Msg, t};
@@ -13,9 +15,11 @@ use crate::state::{
 use crate::view::pairing;
 use crate::view::widgets;
 
-/// Copies the command the core would actually run (scheme §3.4): same mapping
-/// and validation as a start, with the recording target resolved. Core
-/// warnings surface on the toast instead of being dropped.
+/// CPUI dialog key for the recording restart confirmation.
+pub const RECORD_DIALOG: &str = "record-confirm";
+
+/// Copies the command the core would actually run, with the recording target
+/// resolved. Core warnings surface on the toast instead of being dropped.
 fn copy_command(ui: &mut Ui<'_>, locale: Locale, serial: &str, draft: &crate::state::Draft) {
     let (line, warnings) = crate::supervisor::command_preview(serial, draft);
     ui.copy_text(line);
@@ -31,121 +35,149 @@ fn copy_command(ui: &mut Ui<'_>, locale: Locale, serial: &str, draft: &crate::st
     }
 }
 
-/// No device selected: either the first-run checklist (nothing connected
-/// yet) or a plain invitation to pick one from the rail.
+fn empty_art(ui: &mut Ui<'_>, theme: &Theme) {
+    let accent = theme.accent;
+    let surface = theme.surface;
+    let muted = theme.muted_foreground;
+    let green = theme.success;
+    ui.canvas(96.0, 96.0).paint(move |p| {
+        p.circle((48.0, 48.0), 44.0, 1.0, accent.alpha(0.16));
+        p.circle((48.0, 48.0), 33.0, 1.0, accent.alpha(0.26));
+        p.rounded(Rect::new(28.0, 14.0, 40.0, 68.0), 10.0, muted.alpha(0.55));
+        p.rounded(Rect::new(29.0, 15.0, 38.0, 66.0), 9.0, surface);
+        p.rounded(Rect::new(44.0, 20.0, 8.0, 2.0), 1.0, muted.alpha(0.5));
+        p.rounded(Rect::new(34.0, 26.0, 28.0, 42.0), 5.0, accent.alpha(0.16));
+        let squares = [
+            (37.0, 30.0),
+            (45.0, 30.0),
+            (53.0, 30.0),
+            (37.0, 39.0),
+            (45.0, 39.0),
+            (53.0, 39.0),
+            (37.0, 48.0),
+            (45.0, 48.0),
+            (53.0, 48.0),
+        ];
+        for (index, (x, y)) in squares.into_iter().enumerate() {
+            let color = match index {
+                0 => accent.alpha(0.65),
+                4 => green.alpha(0.55),
+                _ => muted.alpha(0.28),
+            };
+            p.rounded(Rect::new(x, y, 6.0, 6.0), 1.5, color);
+        }
+        p.rounded(Rect::new(44.0, 73.0, 8.0, 2.0), 1.0, muted.alpha(0.45));
+    });
+}
+
+fn device_avatar(ui: &mut Ui<'_>, theme: &Theme, accent_color: Color) {
+    let surface = theme.surface;
+    let border = theme.border_strong;
+    let accent = theme.accent;
+    ui.canvas(58.0, 76.0).paint(move |p| {
+        p.rounded(Rect::new(0.0, 0.0, 58.0, 76.0), 13.0, border);
+        p.rounded(Rect::new(1.0, 1.0, 56.0, 74.0), 12.0, surface);
+        p.rounded(Rect::new(7.0, 14.0, 44.0, 46.0), 6.0, accent.alpha(0.16));
+        p.rounded(Rect::new(26.0, 7.0, 6.0, 2.0), 1.0, accent_color.alpha(0.5));
+        p.rounded(Rect::new(26.0, 66.0, 6.0, 4.0), 2.0, accent.alpha(0.75));
+    });
+}
+
+/// No device yet: one explanation, one primary action, no empty panels.
 fn empty_state(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>, now: Instant) {
     let theme = ui.theme();
     let locale = state.settings.locale;
-    let has_devices = !state.devices.is_empty();
     ui.column()
         .w_fill()
-        .max_w(640)
+        .h_fill()
+        .items_center()
+        .justify_center()
         .gap(10)
-        .p(16)
-        .bg(theme.surface)
-        .border(1, theme.border)
-        .rounded_md()
+        .p(28)
         .children(|ui| {
-            match has_devices {
-                true => {
-                    ui.heading(t(locale, Msg::SelectDevice));
-                    widgets::note(ui, t(locale, Msg::SelectDeviceHint));
+            empty_art(ui, &theme);
+            ui.heading(t(locale, Msg::ConnectTitle));
+            ui.text(t(locale, Msg::NoDevicesHint))
+                .muted()
+                .text_sm()
+                .w(420);
+            ui.row().gap(8).items_center().children(|ui| {
+                if ui
+                    .button(t(locale, Msg::PairDevice))
+                    .icon(IconName::Wifi)
+                    .primary()
+                    .clicked()
+                {
+                    pairing::open(ui, state);
                 }
-                false => {
-                    ui.heading(t(locale, Msg::NoDevices));
-                    widgets::note(ui, t(locale, Msg::NoDevicesHint));
-                    for (number, step) in [
-                        (1, Msg::EmptyStepUsbDebug),
-                        (2, Msg::EmptyStepAuthorize),
-                        (3, Msg::EmptyStepStart),
-                    ] {
-                        ui.row().w_fill().gap(8).items_start().children(|ui| {
-                            ui.text(format!("{number}."))
-                                .text_sm()
-                                .font_bold()
-                                .muted()
-                                .w(20);
-                            ui.text(t(locale, step)).text_sm();
-                        });
-                    }
-                }
-            }
-            ui.row().w_fill().items_center().gap(6).children(|ui| {
-                widgets::dot(
-                    ui,
-                    7.0,
-                    match state.tools.ready {
-                        true => theme.success,
-                        false => theme.danger,
-                    },
-                );
-                let tools = match state.tools.ready {
-                    true => Msg::ToolsReady,
-                    false => Msg::ToolsMissing,
-                };
-                ui.text(t(locale, tools)).text_sm().font_medium();
-                if state.tools.ready {
-                    ui.text(format!(
-                        "scrcpy {} · adb {}",
-                        state.tools.scrcpy, state.tools.adb
-                    ))
-                    .mono()
-                    .text_sm()
-                    .muted()
-                    .truncate();
+                if ui
+                    .button(t(locale, Msg::RefreshDevices))
+                    .icon(IconName::Refresh)
+                    .outline()
+                    .loading(state.refresh_in_flight(now))
+                    .clicked()
+                    && let Some(command) = state.request_refresh(now)
+                {
+                    commands.push(command);
                 }
             });
             if !state.tools.ready {
-                widgets::note(ui, t(locale, Msg::ToolsMissingHint));
-                // A first-run download is progress the user can watch,
-                // not a log line behind a closed console.
-                if let Some(text) = &state.tools_download {
-                    widgets::note(ui, text);
-                }
-            }
-            ui.flow()
-                .w_fill()
-                .gap_x(8)
-                .gap_y(8)
-                .items_center()
-                .children(|ui| {
-                    // Adding a phone is the only action here that brings one
-                    // in, so it is the primary one. The list refreshes itself
-                    // every two seconds, which makes Refresh a fallback, and
-                    // "Restart adb" is pointless while adb was never found.
-                    if ui
-                        .button(t(locale, Msg::AddDevice))
-                        .icon(IconName::Plus)
-                        .small()
-                        .primary()
-                        .clicked()
-                    {
-                        pairing::open(ui, state);
-                    }
-                    if ui
-                        .button(t(locale, Msg::RefreshDevices))
-                        .icon(IconName::Refresh)
-                        .small()
-                        .outline()
-                        .loading(state.refresh_in_flight(now))
-                        .clicked()
-                        && let Some(command) = state.request_refresh(now)
-                    {
-                        commands.push(command);
-                    }
-                    if state.tools.adb_found() {
-                        widgets::restart_adb_button(ui, state, commands);
-                    }
-                    if !state.tools.ready
-                        && ui
-                            .button(t(locale, Msg::OpenSettings))
-                            .small()
-                            .ghost()
-                            .clicked()
-                    {
-                        state.route = Route::Settings;
-                    }
+                ui.column()
+                    .w_fill()
+                    .max_w(460)
+                    .gap(8)
+                    .p(12)
+                    .bg(theme.surface)
+                    .border(1, theme.border)
+                    .rounded_md()
+                    .items_center()
+                    .children(|ui| {
+                        widgets::note(ui, t(locale, Msg::ToolsMissingHint));
+                        if let Some(text) = &state.tools_download {
+                            widgets::note(ui, text);
+                        }
+                        ui.row().gap(8).items_center().children(|ui| {
+                            if ui
+                                .button(t(locale, Msg::OpenSettings))
+                                .small()
+                                .outline()
+                                .clicked()
+                            {
+                                state.route = Route::Settings;
+                            }
+                            if state.tools.adb_found() {
+                                widgets::restart_adb_button(ui, state, commands);
+                            }
+                        });
+                    });
+            } else {
+                ui.row().gap(6).items_center().children(|ui| {
+                    widgets::dot(ui, 6.0, theme.success);
+                    ui.text(format!(
+                        "{} · scrcpy {} · adb {}",
+                        t(locale, Msg::ToolsReady),
+                        state.tools.scrcpy,
+                        state.tools.adb
+                    ))
+                    .text_sm()
+                    .muted();
                 });
+            }
+        });
+}
+
+fn select_device(ui: &mut Ui<'_>, state: &DeskState) {
+    let locale = state.settings.locale;
+    ui.column()
+        .w_fill()
+        .h_fill()
+        .items_center()
+        .justify_center()
+        .gap(8)
+        .p(28)
+        .children(|ui| {
+            ui.heading(t(locale, Msg::SelectDevice));
+            widgets::note(ui, t(locale, Msg::SelectDeviceHint));
         });
 }
 
@@ -153,432 +185,579 @@ pub fn page(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>,
     let theme = ui.theme();
     let locale = state.settings.locale;
 
-    let Some(key) = state.selected.clone() else {
+    if state.devices.is_empty() {
         empty_state(ui, state, commands, now);
         return;
+    }
+    let Some(key) = state.selected.clone() else {
+        select_device(ui, state);
+        return;
     };
-    // A small clone per frame keeps the header readable while the draft below
-    // is borrowed mutably; names and serials are short.
     let Some(device) = state.device(&key).cloned() else {
-        empty_state(ui, state, commands, now);
+        select_device(ui, state);
         return;
     };
     let status = device.status();
     let (status_color, status_msg) = widgets::status_look(status, &theme);
+    match status {
+        DeviceStatus::Starting | DeviceStatus::Running | DeviceStatus::Stopping => live_page(
+            ui,
+            state,
+            commands,
+            now,
+            &key,
+            &device,
+            status_color,
+            status_msg,
+            locale,
+            &theme,
+        ),
+        _ => ready_page(
+            ui,
+            state,
+            commands,
+            now,
+            &key,
+            &device,
+            status,
+            status_color,
+            status_msg,
+            locale,
+            &theme,
+        ),
+    }
+}
 
-    // --- Header: name, identity line, status, live clock -------------------
-    //
-    // The left block takes the free width so the clock keeps its place at the
-    // right edge; both text lines truncate instead of pushing the clock out.
-    ui.row().w_fill().items_start().gap(16).children(|ui| {
-        ui.column().w_fill().gap(3).children(|ui| {
-            ui.row().w_fill().gap(8).items_center().children(|ui| {
-                ui.heading(&device.name).truncate();
-                // Ready is the rail row's job; repeating it here only crowded
-                // the name. Every other state keeps its badge.
-                if status != DeviceStatus::Ready {
-                    ui.badge(t(locale, status_msg))
-                        .tone(widgets::status_tone(status));
-                }
-            });
-            let android = match device.android.starts_with("Android") {
-                true => device.android.clone(),
-                false => format!("Android {}", device.android),
-            };
-            ui.row().w_fill().gap(6).items_center().children(|ui| {
+/// Connected but not running: one clear primary action and a quiet link to
+/// the advanced launch settings for the next start.
+#[allow(clippy::too_many_arguments)]
+fn ready_page(
+    ui: &mut Ui<'_>,
+    state: &mut DeskState,
+    commands: &mut Vec<Command>,
+    now: Instant,
+    key: &DeviceKey,
+    device: &Device,
+    status: DeviceStatus,
+    status_color: Color,
+    status_msg: Msg,
+    locale: Locale,
+    theme: &Theme,
+) {
+    let android = match device.android.starts_with("Android") {
+        true => device.android.clone(),
+        false => format!("Android {}", device.android),
+    };
+    ui.column()
+        .w_fill()
+        .h_fill()
+        .items_center()
+        .justify_center()
+        .gap(8)
+        .p(24)
+        .children(|ui| {
+            ui.row().gap(6).items_center().children(|ui| {
+                widgets::dot(ui, 7.0, status_color);
                 ui.text(format!(
-                    "{} · {} · {}",
-                    device.manufacturer,
-                    android,
+                    "{} · {}",
+                    t(locale, status_msg),
                     device.connection.label()
                 ))
                 .text_sm()
+                .font_medium()
+                .text_color(status_color);
+            });
+            device_avatar(ui, theme, status_color);
+            ui.heading(&device.name);
+            ui.text(format!("{} · {}", device.manufacturer, android))
                 .muted()
-                .selectable()
-                .truncate();
-                ui.text(t(locale, Msg::Serial)).text_sm().muted();
-                ui.text(&device.serial)
-                    .mono()
-                    .text_sm()
-                    .muted()
-                    .selectable()
-                    .truncate();
-            });
+                .text_sm();
+            ui.text(&device.serial).mono().text_sm().muted();
+
+            if let Some(message) = device.failure() {
+                ui.column()
+                    .w_fill()
+                    .max_w(520)
+                    .gap(8)
+                    .p(12)
+                    .bg(theme.surface)
+                    .border(1, theme.danger)
+                    .rounded_md()
+                    .children(|ui| {
+                        ui.text(t(locale, Msg::StatusFailed))
+                            .font_semibold()
+                            .text_color(theme.danger);
+                        ui.text(message).text_sm();
+                        ui.row().gap(8).items_center().children(|ui| {
+                            if ui
+                                .button(t(locale, Msg::ViewLogs))
+                                .icon(IconName::Info)
+                                .small()
+                                .outline()
+                                .clicked()
+                            {
+                                state.route = Route::Diagnostics;
+                            }
+                            widgets::restart_adb_button(ui, state, commands);
+                            if ui.button(t(locale, Msg::Dismiss)).small().ghost().clicked() {
+                                state.dismiss_failure(key);
+                            }
+                        });
+                    });
+            }
+
+            ui.column()
+                .w_fill()
+                .max_w(520)
+                .items_center()
+                .gap(7)
+                .children(|ui| {
+                    if device.can_start() {
+                        if state.tools.ready {
+                            if ui
+                                .button(state.draft.mode.start_label(locale))
+                                .icon(IconName::Play)
+                                .primary()
+                                .large()
+                                .clicked()
+                                && let Some(command) = state.request_start(key, now)
+                            {
+                                commands.push(command);
+                            }
+                        } else {
+                            ui.button(state.draft.mode.start_label(locale))
+                                .icon(IconName::Play)
+                                .primary()
+                                .large()
+                                .disabled(true);
+                            ui.text(t(locale, Msg::ToolsMissingHint)).text_sm().muted();
+                            if ui
+                                .button(t(locale, Msg::OpenSettings))
+                                .small()
+                                .outline()
+                                .clicked()
+                            {
+                                state.route = Route::Settings;
+                            }
+                        }
+                    } else {
+                        match status {
+                            DeviceStatus::Unauthorized => {
+                                ui.text(t(locale, Msg::StatusActionAuthorize))
+                                    .text_sm()
+                                    .muted();
+                                ui.row().gap(8).items_center().children(|ui| {
+                                    if ui
+                                        .button(t(locale, Msg::Retry))
+                                        .icon(IconName::Refresh)
+                                        .small()
+                                        .outline()
+                                        .disabled(state.refresh_in_flight(now))
+                                        .clicked()
+                                        && let Some(command) = state.request_refresh(now)
+                                    {
+                                        commands.push(command);
+                                    }
+                                    widgets::restart_adb_button(ui, state, commands);
+                                });
+                            }
+                            DeviceStatus::Offline => {
+                                ui.text(t(locale, Msg::StatusActionReconnect))
+                                    .text_sm()
+                                    .muted();
+                                if ui
+                                    .button(t(locale, Msg::Retry))
+                                    .icon(IconName::Refresh)
+                                    .small()
+                                    .outline()
+                                    .disabled(state.refresh_in_flight(now))
+                                    .clicked()
+                                    && let Some(command) = state.request_refresh(now)
+                                {
+                                    commands.push(command);
+                                }
+                            }
+                            _ => {
+                                widgets::note(ui, t(locale, status_msg));
+                            }
+                        }
+                    }
+                    ui.flow()
+                        .w_fill()
+                        .gap_x(8)
+                        .gap_y(4)
+                        .items_center()
+                        .justify_center()
+                        .children(|ui| {
+                            ui.text(format!(
+                                "{}: {}",
+                                t(locale, Msg::Preset),
+                                state.draft.config_line(locale)
+                            ))
+                            .text_sm()
+                            .muted();
+                            if ui
+                                .button(t(locale, Msg::AdvancedSettings))
+                                .small()
+                                .ghost()
+                                .clicked()
+                            {
+                                state.route = Route::Advanced;
+                            }
+                        });
+                });
         });
-        // The elapsed clock only exists while a session runs; a
-        // `--:--:--` placeholder when idle is noise.
-        if let Some(elapsed) = device.elapsed(now) {
-            ui.column().items_end().gap(1).children(|ui| {
-                ui.text(format_hms(elapsed))
-                    .mono()
-                    .text_size(19)
-                    .text_color(status_color)
-                    .tabular_nums(true);
-                ui.text(t(locale, Msg::Session)).text_sm().muted();
-            });
+}
+
+fn mirror_art(ui: &mut Ui<'_>, theme: &Theme) {
+    let bg = theme.background;
+    let surface = theme.surface;
+    let border = theme.border_strong;
+    let accent = theme.accent;
+    let green = theme.success;
+    let warning = theme.warning;
+    let danger = theme.danger;
+    let muted = theme.muted_foreground;
+    ui.canvas(230.0, 180.0).paint(move |p| {
+        p.rounded(Rect::new(0.0, 0.0, 230.0, 180.0), 9.0, border);
+        p.rounded(Rect::new(1.0, 1.0, 228.0, 178.0), 8.0, bg);
+        p.rounded(Rect::new(1.0, 1.0, 228.0, 24.0), 8.0, surface);
+        p.rect(Rect::new(1.0, 24.0, 228.0, 1.0), border);
+        for i in 0..3 {
+            p.rounded(
+                Rect::new(9.0 + i as f32 * 7.0, 10.0, 4.0, 4.0),
+                2.0,
+                muted.alpha(0.6),
+            );
+        }
+        p.rounded(Rect::new(88.0, 10.0, 54.0, 3.0), 1.5, muted.alpha(0.45));
+        p.rounded(Rect::new(72.0, 34.0, 86.0, 134.0), 11.0, border);
+        p.rounded(Rect::new(73.0, 35.0, 84.0, 132.0), 10.0, accent.alpha(0.18));
+        p.rounded(Rect::new(80.0, 42.0, 26.0, 3.0), 1.5, muted.alpha(0.6));
+        p.rounded(Rect::new(140.0, 42.0, 10.0, 3.0), 1.5, muted.alpha(0.6));
+        p.rounded(Rect::new(88.0, 52.0, 54.0, 3.0), 1.5, surface.alpha(0.75));
+        let colors = [accent, green, warning, danger, accent, muted];
+        for row in 0..2 {
+            for col in 0..3 {
+                let index = row * 3 + col;
+                p.rounded(
+                    Rect::new(
+                        86.0 + col as f32 * 14.0,
+                        66.0 + row as f32 * 20.0,
+                        10.0,
+                        10.0,
+                    ),
+                    3.0,
+                    colors[index].alpha(0.75),
+                );
+            }
+        }
+        p.rounded(Rect::new(82.0, 140.0, 66.0, 16.0), 8.0, surface.alpha(0.65));
+        for col in 0..4 {
+            p.rounded(
+                Rect::new(87.0 + col as f32 * 14.0, 145.0, 8.0, 6.0),
+                2.0,
+                muted.alpha(0.45),
+            );
         }
     });
+}
 
-    if let Some(message) = device.failure() {
-        ui.alert(message)
-            .title(t(locale, Msg::StatusFailed))
-            .icon(IconName::Error)
-            .danger();
-        ui.row().w_fill().gap(8).items_center().children(|ui| {
-            if ui
-                .button(t(locale, Msg::ViewLogs))
-                .icon(IconName::Info)
-                .small()
-                .outline()
-                .clicked()
-            {
-                state.console_open = true;
-            }
-            widgets::restart_adb_button(ui, state, commands);
-            // Nothing is left to stop or retry: the row reads as ready again
-            // instead of staying red until the next start.
-            if ui.button(t(locale, Msg::Dismiss)).small().ghost().clicked() {
-                state.dismiss_failure(&key);
-            }
-        });
-    }
-
-    // --- Action bar: stop/start, record, screenshot, more ------------------
-    ui.row()
+/// A session is in flight: header, the two actions that matter, where the
+/// real picture lives, and one small tool-status line.
+#[allow(clippy::too_many_arguments)]
+fn live_page(
+    ui: &mut Ui<'_>,
+    state: &mut DeskState,
+    commands: &mut Vec<Command>,
+    now: Instant,
+    key: &DeviceKey,
+    device: &Device,
+    status_color: Color,
+    status_msg: Msg,
+    locale: Locale,
+    theme: &Theme,
+) {
+    let mut open_record_confirm = false;
+    let android = match device.android.starts_with("Android") {
+        true => device.android.clone(),
+        false => format!("Android {}", device.android),
+    };
+    ui.column()
         .w_fill()
-        .gap(8)
-        .p(8)
+        .h_fill()
         .items_center()
-        .bg(theme.surface)
-        .border(1, theme.border)
-        .rounded_md()
+        .p(20)
         .children(|ui| {
-            if device.can_stop() {
+            ui.column()
+                .w_fill()
+                .max_w(820)
+                .h_fill()
+                .gap(12)
+                .children(|ui| {
+                    ui.row().w_fill().items_start().gap(12).children(|ui| {
+                        ui.column().w_fill().gap(3).children(|ui| {
+                            ui.row().gap(6).items_center().children(|ui| {
+                                widgets::dot(ui, 7.0, status_color);
+                                ui.text(t(locale, status_msg))
+                                    .text_sm()
+                                    .font_medium()
+                                    .text_color(status_color);
+                                if let Some(elapsed) = device.elapsed(now) {
+                                    ui.text(format_hms(elapsed))
+                                        .mono()
+                                        .text_sm()
+                                        .muted()
+                                        .tabular_nums(true);
+                                }
+                            });
+                            ui.heading(&device.name);
+                            ui.text(format!(
+                                "{} · {} · {}",
+                                device.manufacturer,
+                                android,
+                                device.connection.label()
+                            ))
+                            .text_sm()
+                            .muted()
+                            .truncate();
+                        });
+                        if device.can_stop()
+                            && ui
+                                .button(t(locale, Msg::Stop))
+                                .icon(IconName::Stop)
+                                .outline()
+                                .clicked()
+                            && let Some(command) = state.request_stop(key, now)
+                        {
+                            commands.push(command);
+                        }
+                    });
+
+                    if let Some(message) = device.failure() {
+                        ui.alert(message)
+                            .title(t(locale, Msg::StatusFailed))
+                            .icon(IconName::Error)
+                            .danger();
+                    }
+
+                    let recording = device.is_recording();
+                    let recording_pending = state.recording_pending(key, now);
+                    let screenshot_pending = state.screenshot_pending(key, now);
+                    let record = match recording_pending {
+                        true => Msg::RecordingRestarting,
+                        false => match recording {
+                            true => Msg::StopRecording,
+                            false => Msg::Record,
+                        },
+                    };
+                    let record_hint = match recording_pending {
+                        true => Msg::RecordingRestarting,
+                        false if state.draft.mode == LaunchMode::Otg => Msg::RecordOtgNone,
+                        false if !device.is_running() => Msg::RecordNeedsSession,
+                        false => Msg::RecordRestartsHint,
+                    };
+                    let record_disabled = recording_pending
+                        || !device.is_running()
+                        || state.draft.mode == LaunchMode::Otg;
+                    let screenshot_hint = match screenshot_pending {
+                        true => Msg::Screenshot,
+                        false if !state.tools.adb_found() => Msg::ScreenshotNeedsTools,
+                        false if device.health != Health::Ready => Msg::ScreenshotNeedsReady,
+                        false => Msg::Screenshot,
+                    };
+                    let screenshot_disabled = screenshot_pending
+                        || !state.tools.adb_found()
+                        || device.health != Health::Ready;
+
+                    ui.flow()
+                        .w_fill()
+                        .gap_x(8)
+                        .gap_y(6)
+                        .items_center()
+                        .children(|ui| {
+                            if ui
+                                .button(t(locale, Msg::Screenshot))
+                                .icon(IconName::Camera)
+                                .outline()
+                                .loading(screenshot_pending)
+                                .disabled(screenshot_disabled)
+                                .tooltip(t(locale, screenshot_hint))
+                                .clicked()
+                                && let Some(command) = state.request_screenshot(key, now)
+                            {
+                                commands.push(command);
+                            }
+                            if ui
+                                .button(t(locale, record))
+                                .icon(IconName::Circle)
+                                .outline()
+                                .loading(recording_pending)
+                                .disabled(record_disabled)
+                                .tooltip(t(locale, record_hint))
+                                .clicked()
+                            {
+                                open_record_confirm = true;
+                            }
+                            if recording {
+                                ui.text(format!(
+                                    "REC · {}",
+                                    state.draft.record_target_note(locale, &key.0)
+                                ))
+                                .text_sm()
+                                .text_color(theme.danger)
+                                .truncate();
+                            } else {
+                                ui.text(t(locale, record_hint)).text_sm().muted().truncate();
+                            }
+                        });
+
+                    ui.row()
+                        .w_fill()
+                        .h(300.0)
+                        .p(20)
+                        .gap(18)
+                        .items_center()
+                        .bg(theme.surface)
+                        .border(1, theme.border)
+                        .rounded_md()
+                        .children(|ui| {
+                            ui.column().w_fill().gap(7).children(|ui| {
+                                ui.text(t(locale, Msg::ExternalWindowTitle))
+                                    .text_size(16.0)
+                                    .font_semibold();
+                                ui.text(t(locale, Msg::ExternalWindowHint))
+                                    .text_sm()
+                                    .muted();
+                                ui.text(t(locale, Msg::RecenterHint)).text_sm().muted();
+                            });
+                            mirror_art(ui, theme);
+                        });
+                    ui.spacer();
+
+                    ui.row().w_fill().items_center().gap(7).children(|ui| {
+                        let (dot_color, tool_msg) = match state.tools.ready {
+                            true => (theme.success, Msg::ToolsReady),
+                            false => (theme.danger, Msg::ToolsMissing),
+                        };
+                        widgets::dot(ui, 6.0, dot_color);
+                        if let Some(text) = &state.tools_download {
+                            ui.text(format!("{}: {}", t(locale, Msg::DownloadingTools), text))
+                                .text_sm()
+                                .muted()
+                                .truncate();
+                        } else if state.tools.ready {
+                            ui.text(format!(
+                                "{} · scrcpy {} · adb {}",
+                                t(locale, tool_msg),
+                                state.tools.scrcpy,
+                                state.tools.adb
+                            ))
+                            .text_sm()
+                            .muted()
+                            .truncate();
+                        } else {
+                            ui.text(t(locale, tool_msg)).text_sm().muted().truncate();
+                        }
+                        ui.spacer();
+                        let snapshot = device.session_draft.as_ref().unwrap_or(&state.draft);
+                        ui.text(format!(
+                            "{} · {}",
+                            snapshot.mode.label(locale),
+                            snapshot.preset.label(locale)
+                        ))
+                        .text_sm()
+                        .muted();
+                    });
+                });
+        });
+
+    if open_record_confirm {
+        ui.open_dialog(RECORD_DIALOG);
+    }
+    let recording_pending = state.recording_pending(key, now);
+    if ui.is_dialog_open(RECORD_DIALOG) && !device.is_running() {
+        ui.close_dialog(RECORD_DIALOG);
+    }
+    ui.dialog(RECORD_DIALOG)
+        .title(t(locale, Msg::RecordConfirmTitle))
+        .children(|ui| {
+            widgets::note(ui, t(locale, Msg::RecordConfirmBody));
+            widgets::note(ui, &state.draft.record_target_note(locale, &key.0));
+            ui.row().w_fill().items_center().gap(8).children(|ui| {
+                ui.spacer();
                 if ui
-                    .button(t(locale, Msg::Stop))
-                    .icon(IconName::Stop)
-                    .danger()
-                    .outline()
-                    .clicked()
-                    && let Some(command) = state.request_stop(&key, now)
-                {
-                    commands.push(command);
-                }
-            } else if device.can_start() && state.tools.ready {
-                // The label says what this mode launches, not what the first
-                // mode happened to be called (scheme §6 Phase 3).
-                if ui
-                    .button(state.draft.mode.start_label(locale))
-                    .icon(IconName::Play)
-                    .primary()
-                    .clicked()
-                    && let Some(command) = state.request_start(&key, now)
-                {
-                    commands.push(command);
-                }
-            } else if device.can_start() {
-                // The device is fine, the tools are not: say so beside the
-                // button instead of failing after the click.
-                ui.button(state.draft.mode.start_label(locale))
-                    .icon(IconName::Play)
-                    .primary()
-                    .disabled(true);
-                ui.text(t(locale, Msg::ToolsMissingHint))
-                    .text_sm()
-                    .muted()
-                    .truncate();
-                if ui
-                    .button(t(locale, Msg::OpenSettings))
+                    .button(t(locale, Msg::PairCancel))
                     .small()
                     .outline()
                     .clicked()
                 {
-                    state.route = Route::Settings;
+                    ui.close_dialog(RECORD_DIALOG);
                 }
-            } else {
-                // Not startable: say why and offer the next step. Only a
-                // session in flight may call itself starting or stopping.
-                match status {
-                    DeviceStatus::Starting => {
-                        ui.spinner();
-                        ui.text(t(locale, Msg::StatusStarting)).text_sm().muted();
+                if ui
+                    .button(t(locale, Msg::RecordConfirmAction))
+                    .small()
+                    .primary()
+                    .loading(recording_pending)
+                    .clicked()
+                {
+                    ui.close_dialog(RECORD_DIALOG);
+                    if let Some(command) = state.request_recording(key, now) {
+                        commands.push(command);
                     }
-                    DeviceStatus::Stopping => {
-                        ui.spinner();
-                        ui.text(t(locale, Msg::StatusStopping)).text_sm().muted();
-                    }
-                    DeviceStatus::Unauthorized => {
-                        ui.text(t(locale, Msg::StatusActionAuthorize))
-                            .text_sm()
-                            .muted()
-                            .truncate();
-                        if ui
-                            .button(t(locale, Msg::Retry))
-                            .icon(IconName::Refresh)
-                            .small()
-                            .outline()
-                            .disabled(state.refresh_in_flight(now))
-                            .clicked()
-                            && let Some(command) = state.request_refresh(now)
-                        {
-                            commands.push(command);
-                        }
-                        widgets::restart_adb_button(ui, state, commands);
-                    }
-                    DeviceStatus::Offline => {
-                        ui.text(t(locale, Msg::StatusActionReconnect))
-                            .text_sm()
-                            .muted()
-                            .truncate();
-                        if ui
-                            .button(t(locale, Msg::Retry))
-                            .icon(IconName::Refresh)
-                            .small()
-                            .outline()
-                            .disabled(state.refresh_in_flight(now))
-                            .clicked()
-                            && let Some(command) = state.request_refresh(now)
-                        {
-                            commands.push(command);
-                        }
-                    }
-                    _ => {
-                        ui.text(t(locale, status_msg)).text_sm().muted();
-                    }
-                }
-            }
-
-            let recording = device.is_recording();
-            let recording_pending = state.recording_pending(&key, now);
-            let screenshot_pending = state.screenshot_pending(&key, now);
-            let record = match recording_pending {
-                true => Msg::RecordingRestarting,
-                false => match recording {
-                    true => Msg::StopRecording,
-                    false => Msg::Record,
-                },
-            };
-            // A disabled control owes the reason; an enabled one says what it
-            // will do, because a recording toggle restarts the session.
-            let record_hint = match recording_pending {
-                true => Msg::RecordingRestarting,
-                false if state.draft.mode == LaunchMode::Otg => Msg::RecordOtgNone,
-                false if !device.is_running() => Msg::RecordNeedsSession,
-                false => Msg::RecordRestartsHint,
-            };
-            let record_disabled =
-                recording_pending || !device.is_running() || state.draft.mode == LaunchMode::Otg;
-            if ui
-                .button(t(locale, record))
-                .icon(IconName::Circle)
-                .outline()
-                .loading(recording_pending)
-                .disabled(record_disabled)
-                .tooltip(t(locale, record_hint))
-                .clicked()
-                && let Some(command) = state.request_recording(&key, now)
-            {
-                commands.push(command);
-            }
-
-            let screenshot_hint = match screenshot_pending {
-                true => Msg::Screenshot,
-                false if !state.tools.adb_found() => Msg::ScreenshotNeedsTools,
-                false if device.health != Health::Ready => Msg::ScreenshotNeedsReady,
-                false => Msg::Screenshot,
-            };
-            let screenshot_disabled =
-                screenshot_pending || !state.tools.adb_found() || device.health != Health::Ready;
-            if ui
-                .button(t(locale, Msg::Screenshot))
-                .icon(IconName::Camera)
-                .outline()
-                .loading(screenshot_pending)
-                .disabled(screenshot_disabled)
-                .tooltip(t(locale, screenshot_hint))
-                .clicked()
-                && let Some(command) = state.request_screenshot(&key, now)
-            {
-                commands.push(command);
-            }
-
-            ui.spacer();
-            let more = ui
-                .button(t(locale, Msg::More))
-                .icon(IconName::More)
-                .ghost()
-                .response();
-            ui.dropdown_menu(&more).children(|ui| {
-                // The draft's command, in every state: a running session has
-                // its own copy on the session card.
-                if ui.menu_item(t(locale, Msg::CopyCommand)).clicked() {
-                    copy_command(ui, locale, &device.serial, &state.draft);
-                    commands.push(Command::CopyArgs { key: key.clone() });
-                }
-                // Hidden rather than greyed out while nothing runs: a menu
-                // item that can never be chosen is a dead end.
-                if device.is_running() && ui.menu_item(t(locale, Msg::RestartApply)).clicked() {
-                    ui.toast(t(locale, Msg::ToastRestarting));
-                    commands.push(Command::RestartApply {
-                        key: key.clone(),
-                        generation: device.generation,
-                        draft: state.draft.clone(),
-                    });
                 }
             });
         });
-
-    // --- Session and launch --------------------------------------------------
-    //
-    // Wide windows get a side column (what the start will do, tool state and
-    // the next step) beside the form; narrow ones stack, as before.
-    let wide = ui.window_size().0 >= 1080.0;
-    if wide {
-        ui.row().w_fill().items_start().gap(14).children(|ui| {
-            ui.column().w_fill().gap(14).children(|ui| {
-                session_summary(ui, state, commands, locale, &device, &key);
-                launch_settings(
-                    ui,
-                    state,
-                    commands,
-                    locale,
-                    &key,
-                    device.health,
-                    device.is_live(),
-                );
-            });
-            side_panel(ui, state, locale, &device, &key, true);
-        });
-    } else {
-        session_summary(ui, state, commands, locale, &device, &key);
-        launch_settings(
-            ui,
-            state,
-            commands,
-            locale,
-            &key,
-            device.health,
-            device.is_live(),
-        );
-        side_panel(ui, state, locale, &device, &key, false);
-    }
 }
 
-/// The card of the session the draft froze at start, if one exists.
-fn session_summary(
+/// Everything that affects the next start, one level below the main screen.
+pub fn advanced_page(
     ui: &mut Ui<'_>,
     state: &mut DeskState,
     commands: &mut Vec<Command>,
-    locale: Locale,
-    device: &Device,
-    key: &DeviceKey,
+    now: Instant,
 ) {
-    let theme = ui.theme();
-    // --- Session summary ---------------------------------------------------
-    // Only while a session exists, and only from the draft frozen at start:
-    // when idle the card merely repeated the launch settings below.
-    if device.session.is_some() {
-        let snapshot = device.session_draft.as_ref().unwrap_or(&state.draft);
-        ui.column()
-            .w_fill()
-            .gap(6)
-            .p(12)
-            .bg(theme.surface)
-            .border(1, theme.border)
-            .rounded_md()
-            .children(|ui| {
-                ui.row().w_fill().items_center().children(|ui| {
-                    widgets::section(ui, t(locale, Msg::Session));
-                    ui.spacer();
-                    // This is the frozen session's command; "Copy command" in
-                    // the More menu is the draft's, for the next start.
-                    if ui
-                        .button(t(locale, Msg::CopySessionCommand))
-                        .icon(IconName::Copy)
-                        .ghost()
-                        .clicked()
-                    {
-                        copy_command(ui, locale, &device.serial, snapshot);
-
-                        commands.push(Command::CopyArgs { key: key.clone() });
-                    }
-                    // Hidden while nothing runs (a failed session included):
-                    // a greyed-out button here had nothing to act on.
-                    if device.is_running()
-                        && ui
-                            .button(t(locale, Msg::RestartApply))
-                            .icon(IconName::Refresh)
-                            .ghost()
-                            .tooltip(t(locale, Msg::RestartApplyHint))
-                            .clicked()
-                    {
-                        ui.toast(t(locale, Msg::ToastRestarting));
-                        commands.push(Command::RestartApply {
-                            key: key.clone(),
-                            generation: device.generation,
-                            draft: state.draft.clone(),
-                        });
-                    }
-                });
-                widgets::kv(
-                    ui,
-                    t(locale, Msg::SessionConfig),
-                    &snapshot.config_line(locale),
-                );
-                widgets::kv(
-                    ui,
-                    t(locale, Msg::SessionAudio),
-                    &snapshot.audio_line(locale),
-                );
-                widgets::kv(
-                    ui,
-                    t(locale, Msg::SessionBehavior),
-                    &snapshot.behavior_line(locale),
-                );
-            });
-    }
-}
-
-/// The side column: what a recording writes and where.
-///
-/// It appears only while something recording-related is worth saying. Every
-/// other "why can't I start?" answer already sits beside the button it
-/// blocks, and repeating it here made the same sentence appear twice.
-fn side_panel(
-    ui: &mut Ui<'_>,
-    state: &DeskState,
-    locale: Locale,
-    device: &Device,
-    key: &DeviceKey,
-    wide: bool,
-) {
-    let recording = device.is_recording();
-    let target_note = state.draft.record && state.draft.mode != LaunchMode::Otg;
-    if !recording && !target_note {
+    let locale = state.settings.locale;
+    let Some(key) = state.selected.clone() else {
+        state.route = Route::Device;
         return;
-    }
-    let theme = ui.theme();
-    let panel = ui
-        .column()
-        .gap(10)
-        .p(12)
-        .bg(theme.surface)
-        .border(1, theme.border)
-        .rounded_md();
-    let panel = match wide {
-        true => panel.w(280),
-        false => panel.w_fill(),
     };
-    panel.children(|ui| {
-        ui.row().w_fill().items_center().gap(6).children(|ui| {
-            if recording {
-                widgets::dot(ui, 7.0, theme.danger);
-            }
-            widgets::section(ui, t(locale, Msg::Recording));
+    let Some(device) = state.device(&key).cloned() else {
+        state.route = Route::Device;
+        return;
+    };
+    let _ = now;
+    ui.column().w_fill().max_w(700).gap(12).children(|ui| {
+        ui.row().w_fill().items_start().gap(12).children(|ui| {
+            ui.column().w_fill().gap(3).children(|ui| {
+                if ui
+                    .button(format!("← {}", t(locale, Msg::Back)))
+                    .small()
+                    .ghost()
+                    .clicked()
+                {
+                    state.route = Route::Device;
+                }
+                ui.heading(t(locale, Msg::LaunchSettings));
+                widgets::note(ui, t(locale, Msg::LaunchSettingsHint));
+            });
+            ui.row().gap(8).items_center().children(|ui| {
+                if ui
+                    .button(t(locale, Msg::CopyCommand))
+                    .icon(IconName::Copy)
+                    .small()
+                    .ghost()
+                    .clicked()
+                {
+                    copy_command(ui, locale, &device.serial, &state.draft);
+                    commands.push(Command::CopyArgs { key: key.clone() });
+                }
+                if ui.button(t(locale, Msg::Done)).small().outline().clicked() {
+                    state.route = Route::Device;
+                }
+            });
         });
-        if target_note {
-            widgets::note(ui, &state.draft.record_target_note(locale, &key.0));
-        }
+        launch_settings(ui, state, commands, locale, &key, device.health);
     });
 }
 
@@ -592,7 +771,6 @@ fn launch_settings(
     locale: Locale,
     key: &DeviceKey,
     health: Health,
-    live: bool,
 ) {
     if let Some(paths) = ui.file_dialog_result("record-path")
         && let Some(path) = paths.first()
@@ -602,45 +780,14 @@ fn launch_settings(
     let theme = ui.theme();
     ui.column()
         .w_fill()
-        .gap(10)
-        .p(12)
+        .gap(12)
+        .p(14)
         .bg(theme.surface)
         .border(1, theme.border)
         .rounded_md()
         .children(|ui| {
-            ui.row().w_fill().items_center().children(|ui| {
-                widgets::section(ui, t(locale, Msg::LaunchSettings));
-                ui.spacer();
-                // Two clicks, like the other destructive controls: a tuned
-                // draft cannot be brought back.
-                let label = match state.reset_confirm {
-                    true => Msg::ConfirmResetDefaults,
-                    false => Msg::ResetDefaults,
-                };
-                let button = ui.button(t(locale, label)).small().ghost();
-                let button = match state.reset_confirm {
-                    true => button.danger(),
-                    false => button,
-                };
-                if button.clicked() {
-                    match state.reset_confirm {
-                        true => state.reset_draft(),
-                        false => state.reset_confirm = true,
-                    }
-                }
-            });
-            if live {
-                // The running session keeps the draft it started with; say so
-                // where the edits are made, not only in the summary above.
-                ui.alert(t(locale, Msg::NextStartHint))
-                    .title(t(locale, Msg::NextStep))
-                    .icon(IconName::Info)
-                    .warning();
-            }
-
             // The session mode decides which rows below apply. Switching it
-            // only edits the draft: a running session keeps the arguments it
-            // started with, and the summary above stays a snapshot of them.
+            // only edits the draft: the running session is untouched.
             ui.column().w_fill().gap(4).children(|ui| {
                 ui.text(t(locale, Msg::SessionMode)).text_sm().muted();
                 ui.segmented(&mut state.draft.mode)
@@ -784,26 +931,38 @@ fn launch_settings(
                     });
                 });
 
-            // Behaviour and recording are set-and-forget for most users:
-            // collapsed by default so the picture/audio essentials lead
-            // the form (progressive disclosure). The open flags ride on
-            // locals because the sections borrow the draft too.
-            let mut behavior_open = state.behavior_open;
-            ui.collapsible(t(locale, Msg::SessionBehavior))
-                .open(&mut behavior_open)
-                .children(|ui| {
-                    ui.flow().w_fill().gap_x(18).gap_y(4).children(|ui| {
-                        ui.checkbox(&mut state.draft.keep_awake, t(locale, Msg::KeepAwake));
-                        ui.checkbox(
-                            &mut state.draft.turn_screen_off,
-                            t(locale, Msg::TurnScreenOff),
-                        );
-                        ui.checkbox(&mut state.draft.read_only, t(locale, Msg::ReadOnly));
-                        ui.checkbox(&mut state.draft.always_on_top, t(locale, Msg::AlwaysOnTop));
-                        ui.checkbox(&mut state.draft.fullscreen, t(locale, Msg::Fullscreen));
+            // Every behaviour option carries one line saying what it will do.
+            widgets::group_heading(ui, t(locale, Msg::SessionBehavior));
+            ui.flow().w_fill().gap_x(20).gap_y(8).children(|ui| {
+                for (value, label, hint) in [
+                    (
+                        &mut state.draft.keep_awake,
+                        Msg::KeepAwake,
+                        Msg::KeepAwakeHint,
+                    ),
+                    (
+                        &mut state.draft.turn_screen_off,
+                        Msg::TurnScreenOff,
+                        Msg::TurnScreenOffHint,
+                    ),
+                    (&mut state.draft.read_only, Msg::ReadOnly, Msg::ReadOnlyHint),
+                    (
+                        &mut state.draft.always_on_top,
+                        Msg::AlwaysOnTop,
+                        Msg::AlwaysOnTopHint,
+                    ),
+                    (
+                        &mut state.draft.fullscreen,
+                        Msg::Fullscreen,
+                        Msg::FullscreenHint,
+                    ),
+                ] {
+                    ui.column().w(200).gap(2).children(|ui| {
+                        ui.checkbox(value, t(locale, label));
+                        ui.text(t(locale, hint)).text_sm().muted();
                     });
-                });
-            state.behavior_open = behavior_open;
+                }
+            });
 
             let mut recording_open = state.recording_open;
             ui.collapsible(t(locale, Msg::Recording))
@@ -840,6 +999,27 @@ fn launch_settings(
                     }
                 });
             state.recording_open = recording_open;
+
+            // Two clicks, like the other destructive controls: a tuned draft
+            // cannot be brought back.
+            ui.row().w_fill().items_center().children(|ui| {
+                ui.spacer();
+                let label = match state.reset_confirm {
+                    true => Msg::ConfirmResetDefaults,
+                    false => Msg::ResetDefaults,
+                };
+                let button = ui.button(t(locale, label)).small().ghost();
+                let button = match state.reset_confirm {
+                    true => button.danger(),
+                    false => button,
+                };
+                if button.clicked() {
+                    match state.reset_confirm {
+                        true => state.reset_draft(),
+                        false => state.reset_confirm = true,
+                    }
+                }
+            });
         });
 }
 

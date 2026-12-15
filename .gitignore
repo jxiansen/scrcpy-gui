@@ -37,3 +37,4 @@ Thumbs.db
 # Scratch / agent handoff
 history/
 *.local
+.alma-snapshots

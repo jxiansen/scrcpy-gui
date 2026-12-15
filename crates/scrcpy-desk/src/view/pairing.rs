@@ -46,7 +46,7 @@ pub fn dialog(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command
                     .mono()
                     .small()
                     .w_fill()
-                    .placeholder("192.168.1.42:37123")
+                    .placeholder(format!("示例：{}", "192.168.1.42:37123"))
                     .disabled(state.pairing.busy);
             });
             if !state.pairing_candidates.is_empty() {
@@ -73,7 +73,7 @@ pub fn dialog(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command
                     .small()
                     .w(140)
                     .max_length(6)
-                    .placeholder("000000")
+                    .placeholder("示例：123456")
                     .disabled(state.pairing.busy);
                 // Beside the input this line was cut off, and the part that
                 // was lost is the one worth reading: the code is never saved.
@@ -82,13 +82,17 @@ pub fn dialog(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command
 
             ui.separator();
             widgets::section(ui, t(locale, Msg::ManualConnect));
-            widgets::note(ui, t(locale, Msg::ManualConnectHint));
+            if validate_endpoint(&state.pairing.connect_endpoint).is_err() {
+                widgets::note(ui, t(locale, Msg::ConnectNeedsAddress));
+            } else {
+                widgets::note(ui, t(locale, Msg::ManualConnectHint));
+            }
             ui.field(t(locale, Msg::ConnectAddress)).children(|ui| {
                 ui.text_input(&mut state.pairing.connect_endpoint)
                     .mono()
                     .small()
                     .w_fill()
-                    .placeholder("192.168.1.42:39555")
+                    .placeholder("示例：192.168.1.42:39555")
                     .disabled(state.pairing.busy);
                 // The button that acts on this field sits with it, not in the
                 // dialog's button row next to "Pair", which acts on the two
@@ -135,6 +139,9 @@ pub fn dialog(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command
                 });
             }
 
+            if !state.pairing.busy && state.pairing.result.is_none() && !state.pairing.is_valid() {
+                widgets::note(ui, t(locale, Msg::PairNeedsFields));
+            }
             if state.pairing.busy {
                 ui.text(t(locale, Msg::PairBusy))
                     .text_sm()

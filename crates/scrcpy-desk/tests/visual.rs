@@ -22,9 +22,7 @@ use cpui::accesskit::Role;
 use cpui::{App, Context, Offscreen, Ui};
 
 use scrcpy_desk::backend::Command;
-use scrcpy_desk::state::{
-    DeskState, DeviceKey, Health, LaunchMode, MAIN_MIN_HEIGHT, Route, WirelessLink,
-};
+use scrcpy_desk::state::{DeskState, DeviceKey, Health, LaunchMode, Route, WirelessLink};
 use scrcpy_desk::{i18n, theme, view};
 
 /// Goldens are compared per channel: at most this much difference, on at most
@@ -68,9 +66,16 @@ impl Scene {
     }
 }
 
-/// The scenes the gate pins: both themes of the Device route, the Settings
-/// route, and the compact rail at the 900 px width where it takes over.
+/// The scenes the gate pins: the one-screen Device flow in every state, the
+/// secondary pages (advanced, settings, themes, diagnostics) and the narrow
+/// and short windows.
 fn scenes() -> Vec<(&'static str, Scene, f32, f32)> {
+    let mut ready = Scene::new(Route::Device, false);
+    ready.state.selected = Some(DeviceKey(String::from("PX7DEMO01")));
+    let mut empty = Scene::new(Route::Device, true);
+    empty.state.devices.clear();
+    empty.state.selected = None;
+    empty.state.wireless.clear();
     vec![
         (
             "device-dark",
@@ -84,9 +89,29 @@ fn scenes() -> Vec<(&'static str, Scene, f32, f32)> {
             1200.0,
             890.0,
         ),
+        ("ready-light", ready, 1200.0, 890.0),
+        ("empty-dark", empty, 1200.0, 890.0),
+        (
+            "advanced-dark",
+            Scene::new(Route::Advanced, true),
+            1200.0,
+            890.0,
+        ),
+        (
+            "themes-dark",
+            Scene::new(Route::Themes, true),
+            1200.0,
+            890.0,
+        ),
         (
             "settings-light",
             Scene::new(Route::Settings, false),
+            1200.0,
+            890.0,
+        ),
+        (
+            "diagnostics-light",
+            Scene::new(Route::Diagnostics, false),
             1200.0,
             890.0,
         ),
@@ -249,37 +274,34 @@ fn diff_image(actual: &[u32], golden: &[u8]) -> Vec<u32> {
         .collect()
 }
 
-/// The rail collapses below 1000 logical pixels: the device heading moves from
-/// the right of a 252 px rail to the right of a 64 px one. This pins the
-/// breakpoint itself, not just the resulting pixels.
+/// With no device connected the sidebar disappears and the screen is one
+/// clear invitation with one primary way forward.
 #[test]
-fn rail_collapses_below_the_breakpoint() {
-    for (width, compact, heading_left) in [(1200.0, false, 250.0), (999.0, true, 120.0)] {
-        let mut scene = Scene::new(Route::Device, true);
-        let mut target = Offscreen::new(width, 760.0, 1.0).expect("offscreen target");
-        let context = draw(&mut scene, &mut target);
-        let tree = context.accessibility();
-        let heading = tree
-            .nodes
-            .iter()
-            .filter(|(_, node)| node.role() == Role::Heading)
-            .filter_map(|(_, node)| node.bounds())
-            .min_by(|a, b| a.x0.total_cmp(&b.x0))
-            .expect("the device heading");
-        if compact {
-            assert!(
-                heading.x0 < heading_left,
-                "at {width} px the rail should be compact, but the main column starts at {:.1}",
-                heading.x0
-            );
-        } else {
-            assert!(
-                heading.x0 >= heading_left,
-                "at {width} px the rail should be full width, but the main column starts at {:.1}",
-                heading.x0
-            );
-        }
-    }
+fn empty_state_replaces_the_sidebar_with_one_primary_action() {
+    let mut scene = Scene::new(Route::Device, true);
+    scene.state.devices.clear();
+    scene.state.selected = None;
+    scene.state.wireless.clear();
+    let locale = scene.state.settings.locale;
+    let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+    let context = draw(&mut scene, &mut target);
+    let nodes = nodes_of(&context);
+    assert!(
+        says(&nodes, i18n::t(locale, i18n::Msg::ConnectTitle)),
+        "the empty screen lacks its headline"
+    );
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::PairDevice)).is_some(),
+        "the empty screen has no pair action"
+    );
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::RefreshDevices)).is_some(),
+        "the empty screen has no refresh action"
+    );
+    assert!(
+        !says(&nodes, i18n::t(locale, i18n::Msg::LaunchSettings)),
+        "the empty screen should not show launch settings"
+    );
 }
 
 /// The tolerance is per channel, not per pixel: a delta of 4 passes, 5 does
@@ -499,13 +521,6 @@ fn button<'a>(nodes: &'a [Node], label: &str) -> Option<&'a Node> {
         .find(|(role, text, ..)| *role == Role::Button && text.as_deref() == Some(label))
 }
 
-fn count(nodes: &[Node], role: Role) -> usize {
-    nodes
-        .iter()
-        .filter(|(node_role, ..)| *node_role == role)
-        .count()
-}
-
 /// An idle, ready device selected: the demo's first one is already running.
 fn idle_scene(dark: bool) -> Scene {
     let mut scene = Scene::new(Route::Device, dark);
@@ -513,12 +528,10 @@ fn idle_scene(dark: bool) -> Scene {
     scene
 }
 
-/// The vertical counterpart of the overflow gate: a short window keeps the
-/// console header, its log rows and the status bar whole, and leaves the main
-/// column the height the split promises. Before the split, a fixed 168 px log
-/// starved the form at 640 px and a tall form squeezed the log at 746 px.
+/// A short window keeps the whole live screen inside the frame: header,
+/// primary actions, the external-window stage and the footer.
 #[test]
-fn short_windows_keep_the_shell_intact() {
+fn short_windows_keep_the_live_screen_intact() {
     for (width, height) in [
         (1200.0, 890.0),
         (1080.0, 746.0),
@@ -526,37 +539,30 @@ fn short_windows_keep_the_shell_intact() {
         (900.0, 640.0),
     ] {
         let mut scene = Scene::new(Route::Device, false);
-        // The console starts folded away; this test is about the open pane.
-        scene.state.console_open = true;
         let locale = scene.state.settings.locale;
+        let footer = format!(
+            "{} · scrcpy {} · adb {}",
+            i18n::t(locale, i18n::Msg::ToolsReady),
+            scene.state.tools.scrcpy,
+            scene.state.tools.adb
+        );
         let mut target = Offscreen::new(width, height, 1.0).expect("offscreen target");
         let context = draw(&mut scene, &mut target);
         let nodes = nodes_of(&context);
-        let console = extent_of(&nodes, i18n::t(locale, i18n::Msg::Console));
-        let tools = extent_of(&nodes, i18n::t(locale, i18n::Msg::ToolsReady));
-        let log = extent_of(&nodes, "Device: Pixel 8 Pro (Android 15)");
-
+        let tools = extent_of(&nodes, &footer);
+        let title = extent_of(&nodes, i18n::t(locale, i18n::Msg::ExternalWindowTitle));
+        let stop = button(&nodes, i18n::t(locale, i18n::Msg::Stop)).expect("the stop action");
         assert!(
             tools.1 <= f64::from(height) + 0.5,
-            "the status bar leaves the window at {width}x{height}: {tools:?}"
+            "the footer leaves the window at {width}x{height}: {tools:?}"
         );
         assert!(
-            console.1 <= tools.0 + 0.5,
-            "the console header runs into the status bar at {width}x{height}: {console:?} vs {tools:?}"
+            title.1 <= tools.0 + 0.5,
+            "the stage overlaps the footer at {width}x{height}: {title:?} vs {tools:?}"
         );
         assert!(
-            log.0 >= console.1 - 0.5,
-            "the first log row is above the console header at {width}x{height}: {log:?} vs {console:?}"
-        );
-        assert!(
-            log.1 <= tools.0 + 0.5,
-            "the first log row is cut off at {width}x{height}: {log:?} vs {tools:?}"
-        );
-        // The divider is 5 px; the main column is everything above it.
-        assert!(
-            console.0 - 5.0 >= f64::from(MAIN_MIN_HEIGHT) - 0.5,
-            "the main column is starved at {width}x{height}: {:.1} px",
-            console.0 - 5.0
+            stop.4.0 >= 40.0 && stop.4.1 <= tools.0,
+            "the stop action sits outside the live screen at {width}x{height}: {stop:?}"
         );
     }
 }
@@ -589,43 +595,25 @@ fn each_mode_offers_its_own_start_action() {
 /// behaviour or recording argument, so the form must not offer them. Camera
 /// mode drops the max size the core ignores and adds its own controls.
 #[test]
-fn the_form_follows_the_mode() {
-    let controls = |mode: LaunchMode| -> (usize, usize) {
+fn the_advanced_form_follows_the_mode() {
+    for (mode, msg) in [
+        (LaunchMode::Mirror, i18n::Msg::ModeMirrorHint),
+        (LaunchMode::Camera, i18n::Msg::CameraFacing),
+        (LaunchMode::VirtualDisplay, i18n::Msg::DisplaySize),
+        (LaunchMode::Otg, i18n::Msg::OtgWarning),
+    ] {
         let mut scene = idle_scene(false);
+        scene.state.route = Route::Advanced;
         scene.state.draft.mode = mode;
-        // Behaviour and recording are collapsed by default (progressive
-        // disclosure); open them so the inventory below counts the form.
-        scene.state.behavior_open = true;
-        scene.state.recording_open = true;
-        // The console's filter and follow switch are part of the inventory.
-        scene.state.console_open = true;
+        let locale = scene.state.settings.locale;
         let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
         let context = draw(&mut scene, &mut target);
         let nodes = nodes_of(&context);
-        (count(&nodes, Role::ComboBox), count(&nodes, Role::CheckBox))
-    };
-    // Six form selects plus the console's level filter and the header's
-    // appearance/language selects; five behaviour switches, "Record to"
-    // and the console's follow.
-    assert_eq!(
-        controls(LaunchMode::Mirror),
-        (9, 7),
-        "the mirror form changed"
-    );
-    // Two camera selects (the ID and zoom wait under Advanced options), the
-    // four picture selects, the audio quality, the header's two and the
-    // console's filter; the capture switches are folded away with them.
-    assert_eq!(
-        controls(LaunchMode::Camera),
-        (10, 7),
-        "the camera form changed"
-    );
-    // Only the console's filter, the header selects and the follow switch.
-    assert_eq!(
-        controls(LaunchMode::Otg),
-        (3, 1),
-        "OTG offers what it cannot use"
-    );
+        assert!(
+            says(&nodes, i18n::t(locale, msg)),
+            "{mode:?} does not show its own controls/explanation"
+        );
+    }
 }
 
 /// A device that cannot start says why and offers the next step; only a
@@ -680,31 +668,30 @@ fn a_device_that_cannot_start_says_why() {
     );
 }
 
-/// Collapsing the console hands the whole window to the form: the header stays
-/// pinned above the status bar and no log row is laid out.
+/// The console no longer competes with the device screen: it lives inside
+/// Diagnostics together with the report actions.
 #[test]
-fn a_collapsed_console_gives_the_form_the_window() {
-    let (width, height) = (900.0, 640.0);
-    let mut scene = Scene::new(Route::Device, false);
+fn diagnostics_page_holds_the_console() {
+    let mut scene = Scene::new(Route::Diagnostics, false);
     let locale = scene.state.settings.locale;
-    scene.state.console_open = false;
-    let mut target = Offscreen::new(width, height, 1.0).expect("offscreen target");
+    let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
     let context = draw(&mut scene, &mut target);
     let nodes = nodes_of(&context);
-    let console = extent_of(&nodes, i18n::t(locale, i18n::Msg::Console));
-    let tools = extent_of(&nodes, i18n::t(locale, i18n::Msg::ToolsReady));
-
     assert!(
-        console.1 <= tools.0 + 0.5,
-        "the collapsed header runs into the status bar: {console:?} vs {tools:?}"
+        says(&nodes, i18n::t(locale, i18n::Msg::DiagnosticsConsole)),
+        "diagnostics lacks its heading"
     );
     assert!(
-        console.0 + 0.5 >= f64::from(height) - 26.0 - 36.0 - 1.0,
-        "the collapsed header is not pinned above the status bar: {console:?}"
+        says(&nodes, i18n::t(locale, i18n::Msg::Console)),
+        "diagnostics lacks the console"
     );
     assert!(
-        !says(&nodes, "Device: Pixel 8 Pro (Android 15)"),
-        "a collapsed console must not lay out log rows"
+        says(&nodes, "Device: Pixel 8 Pro (Android 15)"),
+        "the console lays out no log rows"
+    );
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::CopyReport)).is_some(),
+        "diagnostics lost copy report"
     );
 }
 
@@ -791,8 +778,8 @@ fn forgetting_an_endpoint_asks_first() {
     );
 }
 
-/// With nothing connected, the main area is the first-run checklist, not two
-/// lines of text.
+/// With nothing connected, one headline, one explanation and two concrete
+/// actions lead the screen; missing tools still expose the way to Settings.
 #[test]
 fn the_empty_state_guides_the_first_run() {
     let mut scene = Scene::new(Route::Device, false);
@@ -804,19 +791,22 @@ fn the_empty_state_guides_the_first_run() {
     let context = draw(&mut scene, &mut target);
     let nodes = nodes_of(&context);
     for msg in [
-        i18n::Msg::EmptyStepUsbDebug,
-        i18n::Msg::EmptyStepAuthorize,
-        i18n::Msg::EmptyStepStart,
+        i18n::Msg::ConnectTitle,
+        i18n::Msg::NoDevicesHint,
         i18n::Msg::ToolsMissingHint,
     ] {
         assert!(
             says(&nodes, i18n::t(locale, msg)),
-            "the checklist misses {msg:?}"
+            "the empty screen misses {msg:?}"
         );
     }
     assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::PairDevice)).is_some(),
+        "the empty screen has no pair action"
+    );
+    assert!(
         button(&nodes, i18n::t(locale, i18n::Msg::RefreshDevices)).is_some(),
-        "the checklist has no refresh"
+        "the empty screen has no refresh"
     );
     assert!(
         button(&nodes, i18n::t(locale, i18n::Msg::OpenSettings)).is_some(),
@@ -871,16 +861,44 @@ fn a_pending_recording_toggle_says_it_restarts() {
     assert!(pending.3, "the pending toggle can be clicked again");
 }
 
-/// A running session says plainly that form edits wait for the next start.
+/// The running screen is about the live session: it points at the external
+/// window, offers only stop/screenshot/record, and keeps the launch form on
+/// its own Advanced page.
 #[test]
-fn a_running_device_warns_that_edits_wait() {
+fn running_screen_points_to_the_external_window_and_hides_the_form() {
     let mut scene = Scene::new(Route::Device, false);
     let locale = scene.state.settings.locale;
     let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
     let context = draw(&mut scene, &mut target);
     let nodes = nodes_of(&context);
     assert!(
-        says(&nodes, i18n::t(locale, i18n::Msg::NextStartHint)),
-        "edits during a session are not flagged"
+        says(&nodes, i18n::t(locale, i18n::Msg::ExternalWindowTitle)),
+        "the live screen does not say where the picture lives"
+    );
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::Stop)).is_some(),
+        "the live screen has no stop action"
+    );
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::Record)).is_some(),
+        "the live screen has no record action"
+    );
+    assert!(
+        !says(&nodes, i18n::t(locale, i18n::Msg::LaunchSettings)),
+        "the launch form still competes with the live session"
+    );
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::AdvancedSettings)).is_none(),
+        "the live screen should not edit next-start settings"
+    );
+
+    let mut ready = idle_scene(false);
+    let locale = ready.state.settings.locale;
+    let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+    let context = draw(&mut ready, &mut target);
+    let nodes = nodes_of(&context);
+    assert!(
+        button(&nodes, i18n::t(locale, i18n::Msg::AdvancedSettings)).is_some(),
+        "the ready screen hides the way to launch settings"
     );
 }

@@ -1,22 +1,10 @@
 //! Small shared pieces: status dots, key/value rows, labeled controls.
 
-use cpui::{Color, IconName, Rect, Theme, Tone, Ui};
+use cpui::{Color, IconName, Rect, Theme, Ui};
 
 use crate::backend::Command;
 use crate::i18n::{Msg, t};
 use crate::state::{DeskState, DeviceStatus};
-
-/// The left rail width, in logical pixels.
-pub const RAIL_WIDTH: f32 = 252.0;
-
-/// The icon-only rail used when the window is too narrow for the full rail.
-pub const RAIL_COMPACT_WIDTH: f32 = 64.0;
-
-/// Below this window width the rail collapses, so the form keeps its room.
-///
-/// 252 + 40 padding + a usable main column does not fit next to the three
-/// 140 px selects below roughly 1000 logical pixels (scheme §3.2).
-pub const RAIL_COMPACT_BELOW: f32 = 1000.0;
 
 /// A 1 px horizontal rule.
 pub fn rule(ui: &mut Ui<'_>, color: Color) {
@@ -41,44 +29,6 @@ pub fn icon_button(ui: &mut Ui<'_>, icon: IconName, label: &'static str) -> bool
         .ghost()
         .tooltip(label)
         .clicked()
-}
-
-/// Icon-only button that shows a spinner instead of its icon while `busy`
-/// (a refresh already in flight); the tooltip still explains it.
-pub fn icon_button_disabled(
-    ui: &mut Ui<'_>,
-    icon: IconName,
-    label: &'static str,
-    busy: bool,
-) -> bool {
-    ui.button(label)
-        .icon(icon)
-        .icon_only()
-        .ghost()
-        .loading(busy)
-        .tooltip(label)
-        .clicked()
-}
-
-/// Icon-only destructive button: danger tone, so a trash can that
-/// *deletes* never wears the same neutral face as copy and folder.
-pub fn icon_button_danger(ui: &mut Ui<'_>, icon: IconName, label: &'static str) -> bool {
-    ui.button(label)
-        .icon(icon)
-        .icon_only()
-        .danger()
-        .tooltip(label)
-        .clicked()
-}
-
-/// Icon-only button that shows the current route, for the compact rail.
-pub fn rail_button(ui: &mut Ui<'_>, icon: IconName, label: &'static str, active: bool) -> bool {
-    let button = ui.button(label).icon(icon).icon_only().tooltip(label);
-    let button = match active {
-        true => button.primary(),
-        false => button.ghost(),
-    };
-    button.clicked()
 }
 
 /// The shared "Restart ADB" button. Restarting kills the shared adb
@@ -113,18 +63,6 @@ pub fn status_look(status: DeviceStatus, theme: &Theme) -> (Color, Msg) {
         DeviceStatus::Unauthorized => (theme.warning, Msg::StatusUnauthorized),
         DeviceStatus::Offline => (theme.muted_foreground, Msg::StatusOffline),
         DeviceStatus::Failed => (theme.danger, Msg::StatusFailed),
-    }
-}
-
-/// The badge tone matching [`status_look`].
-pub fn status_tone(status: DeviceStatus) -> Tone {
-    match status {
-        DeviceStatus::Running => Tone::Success,
-        DeviceStatus::Starting | DeviceStatus::Stopping | DeviceStatus::Unauthorized => {
-            Tone::Warning
-        }
-        DeviceStatus::Failed => Tone::Danger,
-        DeviceStatus::Ready | DeviceStatus::Offline => Tone::Neutral,
     }
 }
 

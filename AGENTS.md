@@ -70,11 +70,10 @@ There is no Python gate anymore; do not reintroduce one. New checks go into
   (en-US source, zh-CN translation), installed lazily by `i18n.rs` which
   keeps the `t(locale, Msg) -> &'static str` API via a leaked static
   table. Count/plural helpers stay in code (CPUI 0.2 formats only in the
-  process language). CPUI's own `Locale` covers only
-  en/zh-CN/zh-TW/ja/ko; RTL layouts are not mirrored by CPUI 0.2 — do
-  not ship half-mirrored locales. Five languages ship today (en-US,
-  zh-CN, zh-TW, ja, ko); adding one = new `.ftl` + one `add` call +
-  human review.
+  process language). Two languages ship today (en-US, zh-CN); adding one
+  = new `.ftl` + one `add` call + human review. `Locale::from_tag` maps
+  every `zh` tag to Simplified Chinese and any other unknown language to
+  English.
 
 ## Testing
 
@@ -89,6 +88,15 @@ There is no Python gate anymore; do not reintroduce one. New checks go into
   are captured on Windows; Linux CI runs unit tests only (see workflow).
 - Real-device acceptance is manual: `cargo xtask e2e` prints the steps;
   verify mirror start/stop leaves no orphan processes.
+
+## UI automation safety
+- Never drive the native app through real OS input in tests or research:
+  no `SetCursorPos`, `mouse_event`, `SendInput`, `SendKeys`, no topmost tricks;
+  it steals the user's cursor and focus.
+- Use headless CPUI instead: render `DeskApp` with `Offscreen` and feed
+  `Context::input`; ask before using a real window, and never while user is active.
+- Check: grep new scripts/commands for those four APIs or `HWND_TOPMOST`;
+  headless verification imports `Context::input` / `Offscreen`.
 
 ## Known gaps (do not rediscover silently)
 

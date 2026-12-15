@@ -26,6 +26,7 @@ use crate::state::{
     CONSOLE_HEIGHT, CONSOLE_MAX_HEIGHT, CONSOLE_MIN_HEIGHT, CloseBehavior, DeskState, Draft,
     WirelessEndpoint,
 };
+use crate::theme::ThemeChoice;
 
 /// Config schema version. Unknown fields are ignored when reading; a future
 /// schema bump adds a migration here.
@@ -97,12 +98,16 @@ impl Default for WirelessConfig {
 #[serde(default)]
 pub struct AppConfig {
     pub appearance: AppearanceSetting,
-    /// A `Locale::tag()` value (`en`, `zh-CN`, `zh-TW`, `ja`, `ko`);
+    /// 选中的主题，按外观分开保存；缺省用各外观的默认主题。
+    pub theme: ThemeChoice,
+    /// A `Locale::tag()` value (`en`, `zh-CN`);
     /// unknown tags fall back to English when applied.
     pub language: String,
     pub close_behavior: CloseBehaviorSetting,
     /// The global recenter accelerator is registered while this is true.
     pub hotkey: bool,
+    /// Use the system title bar instead of the app's own; applied on launch.
+    pub native_title_bar: bool,
     pub console_open: bool,
     /// The console pane's height in logical pixels; clamped when applied.
     pub console_height: f32,
@@ -113,9 +118,11 @@ impl Default for AppConfig {
     fn default() -> AppConfig {
         AppConfig {
             appearance: AppearanceSetting::System,
+            theme: ThemeChoice::default(),
             language: String::from(Locale::ZhCn.tag()),
             close_behavior: CloseBehaviorSetting::Quit,
             hotkey: true,
+            native_title_bar: false,
             // The console is folded away until something needs it: on a short
             // window an open log pane pushes the launch settings off-screen.
             console_open: false,
@@ -252,9 +259,11 @@ impl Config {
             schema: SCHEMA,
             app: AppConfig {
                 appearance: AppearanceSetting::from_cpui(state.settings.appearance),
+                theme: state.settings.theme.clone(),
                 language: String::from(state.settings.locale.tag()),
                 close_behavior: CloseBehaviorSetting::from_state(state.settings.close_behavior),
                 hotkey: state.settings.hotkey_enabled,
+                native_title_bar: state.settings.native_title_bar,
                 console_open: state.console_open,
                 console_height: state.console_height,
                 record_dir: state.settings.record_dir.clone(),
@@ -281,9 +290,11 @@ impl Config {
     /// English rather than refusing to start.
     pub fn apply(&self, state: &mut DeskState) {
         state.settings.appearance = self.app.appearance.to_cpui();
+        state.settings.theme = self.app.theme.clone();
         state.settings.locale = Locale::from_tag(&self.app.language);
         state.settings.close_behavior = self.app.close_behavior.to_state();
         state.settings.hotkey_enabled = self.app.hotkey;
+        state.settings.native_title_bar = self.app.native_title_bar;
         state.settings.scrcpy_path = self.tools.scrcpy.clone();
         state.settings.adb_path = self.tools.adb.clone();
         state.settings.record_dir = self.app.record_dir.clone();
@@ -531,9 +542,11 @@ mod tests {
             schema: SCHEMA,
             app: AppConfig {
                 appearance: AppearanceSetting::Dark,
+                theme: ThemeChoice::default(),
                 language: String::from("en"),
                 close_behavior: CloseBehaviorSetting::Tray,
                 hotkey: false,
+                native_title_bar: true,
                 console_open: false,
                 console_height: 260.0,
                 record_dir: String::from(r"D:\captures\phone"),
