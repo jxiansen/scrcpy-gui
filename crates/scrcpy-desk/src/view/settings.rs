@@ -403,6 +403,10 @@ fn theme_grid(ui: &mut Ui<'_>, state: &mut DeskState, locale: Locale) {
                 Msg::ThemeSavedLight
             };
             ui.toast(t(locale, msg));
+        } else {
+            let name = themes().get(dark, Some(id)).name(locale);
+            ui.toast(format!("{}: {name}", t(locale, Msg::Theme)))
+                .success();
         }
     }
 }
