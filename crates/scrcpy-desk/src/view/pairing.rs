@@ -14,7 +14,7 @@ use scrcpy_desk_core::adb::{PairAction, PairStatus, validate_endpoint};
 
 use crate::backend::Command;
 use crate::i18n::{Locale, Msg, t};
-use crate::state::{DeskState, PairNote};
+use crate::state::{DeskState, PairNote, WirelessLink};
 use crate::view::chrome::link_color;
 use crate::view::widgets;
 
@@ -149,8 +149,8 @@ pub fn dialog(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command
                 // Escape/scrim still close the dialog (CPUI has no veto);
                 // say so now, and the finish lands as a toast instead.
                 widgets::note(ui, t(locale, Msg::PairBusyCloseHint));
-            } else if let Some(note) = state.pairing.result.as_ref() {
-                result(ui, state, note, locale);
+            } else if let Some(note) = state.pairing.result.clone() {
+                result(ui, state, &note, locale, commands);
             }
 
             ui.row().w_fill().items_center().gap(8).children(|ui| {
@@ -191,7 +191,13 @@ pub fn dialog(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command
 
 /// The result line: classification text, adb's sanitised answer, the next
 /// step on failure, or the auto-connect outcome on success.
-fn result(ui: &mut Ui<'_>, state: &DeskState, note: &PairNote, locale: Locale) {
+fn result(
+    ui: &mut Ui<'_>,
+    state: &mut DeskState,
+    note: &PairNote,
+    locale: Locale,
+    commands: &mut Vec<Command>,
+) {
     let theme = ui.theme();
     let success = note.status.is_success();
     let color = match success {
@@ -211,14 +217,34 @@ fn result(ui: &mut Ui<'_>, state: &DeskState, note: &PairNote, locale: Locale) {
             .truncate();
     }
     if success {
-        match state.pairing.target.as_deref() {
+        match state.pairing.target.clone() {
             Some(target) => {
-                let link = state.wireless_link(target);
+                let link = state.wireless_link(&target);
                 let color = link_color(link, &theme);
                 ui.row().w_fill().items_center().gap(6).children(|ui| {
                     widgets::dot(ui, 7.0, color);
-                    ui.text(target).mono().text_sm();
+                    ui.text(&target).mono().text_sm();
                     ui.text(link.label(locale)).text_sm().muted();
+                    ui.spacer();
+                    let needs_click = !matches!(
+                        link,
+                        WirelessLink::Connected
+                            | WirelessLink::Connecting
+                            | WirelessLink::Reconnecting { .. }
+                    );
+                    if needs_click
+                        && ui
+                            .button(t(locale, Msg::Connect))
+                            .small()
+                            .outline()
+                            .clicked()
+                        && let Some(command) = state.request_wireless_connect(&target)
+                    {
+                        commands.push(command);
+                        ui.toast(t(locale, Msg::ToastConnecting))
+                            .description(target)
+                            .success();
+                    }
                 });
             }
             None if state.pairing.target_checked => {
