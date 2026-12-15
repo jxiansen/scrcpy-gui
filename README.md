@@ -21,7 +21,7 @@ native, CPU-rendered, no webview, no mock backend.
   offline / ready), multi-device sessions (soft cap 4)
 - One-click mirror start/stop with presets (resolution, fps, bitrate,
   codec, audio), read-only mode, stay-awake, screen-off, always-on-top
-- Android 11+ wireless pairing wizard (code via stdin, never stored),
+- Android 11+ wireless pairing dialog (code via stdin, never stored),
   saved endpoints with automatic reconnect (1/2/5/10s backoff)
 - Recording (MKV by default), screenshots, structured console with
   level filter and follow mode, layered error classification
