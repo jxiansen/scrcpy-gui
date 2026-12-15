@@ -40,6 +40,17 @@ pub enum Command {
     Screenshot {
         key: DeviceKey,
     },
+    /// Bring the mirror window of `key` to the front (the live page's button;
+    /// the global hotkey takes the same path through `DeskApp`).
+    ///
+    /// Handled synchronously in `DeskApp::ui` via [`Backend::recenter`]: the
+    /// answer (a pid-table lookup plus a Win32 move) is needed right away for
+    /// the log line and toast, so this command never reaches a backend's
+    /// `execute`. The arms there exist only for exhaustiveness and decline
+    /// honestly instead of pretending to move a window.
+    Recenter {
+        key: DeviceKey,
+    },
     /// `scrcpy --list-cameras -s <serial>` for the camera-mode picker
     /// (scheme §6 Phase 3). One request per device selection; an empty answer
     /// means the device could not be listed and the view keeps its presets.
@@ -258,6 +269,19 @@ impl Backend for FakeBackend {
                 // answers the way a finished capture would.
                 let path = format!("{}-demo.png", key.0);
                 events.push(AppEvent::ScreenshotSaved { key, path });
+            }
+            Command::Recenter { key } => {
+                // Unreachable through `DeskApp` (it answers recenter on the UI
+                // thread and declines via `Backend::recenter`); if a caller
+                // ever forwards it here, say so instead of lying.
+                events.push(self.log(
+                    LogLevel::Warn,
+                    "desk",
+                    format!(
+                        "Recenter for {} is handled on the UI thread; the demo backend has no window to bring to front",
+                        key.0
+                    ),
+                ));
             }
             Command::OpenFolder { path } => {
                 events.push(self.log(
@@ -500,6 +524,27 @@ mod tests {
                 event,
                 AppEvent::WirelessLink { endpoint: known, link: crate::state::WirelessLink::Connected }
                     if known == &endpoint
+            )),
+            "{events:?}"
+        );
+    }
+
+    /// The demo backend has no window to move: `recenter` declines (so
+    /// `DeskApp` shows the honest failure toast) and a forwarded command
+    /// logs a warning instead of pretending.
+    #[test]
+    fn the_demo_recenter_declines_instead_of_pretending() {
+        let mut backend = FakeBackend::new();
+        let key = DeviceKey("PIXEL8PRO".into());
+        assert!(!backend.recenter(&key));
+        let events = backend.execute(Command::Recenter { key: key.clone() });
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                AppEvent::Log(line)
+                    if line.level == LogLevel::Warn
+                        && line.text.contains("demo backend")
+                        && line.text.contains(key.0.as_str())
             )),
             "{events:?}"
         );

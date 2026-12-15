@@ -376,11 +376,14 @@ pub enum Msg {
     ConnectNeedsAddress,
     AdvancedSettings,
     ManualPaths,
+    // Live page: bring the mirror window to the front (button beside the
+    // hotkey hint; same action as the accelerator).
+    RecenterWindow,
 }
 
 impl Msg {
     /// One entry per variant: the per-locale tables are indexed by `as usize`.
-    pub const COUNT: usize = 277;
+    pub const COUNT: usize = 278;
 
     /// Every variant, in declaration order. `t` indexes the table with
     /// `msg as usize`, and a test keeps this array aligned with the
@@ -663,6 +666,7 @@ impl Msg {
         Msg::ConnectNeedsAddress,
         Msg::AdvancedSettings,
         Msg::ManualPaths,
+        Msg::RecenterWindow,
     ];
 }
 
@@ -1113,6 +1117,7 @@ fn id(msg: Msg) -> &'static str {
         Msg::ConnectNeedsAddress => "connect-needs-address",
         Msg::AdvancedSettings => "advanced-settings",
         Msg::ManualPaths => "manual-paths",
+        Msg::RecenterWindow => "recenter-window",
     }
 }
 
@@ -1396,6 +1401,7 @@ fn debug_name(msg: Msg) -> &'static str {
         Msg::ConnectNeedsAddress => "ConnectNeedsAddress",
         Msg::AdvancedSettings => "AdvancedSettings",
         Msg::ManualPaths => "ManualPaths",
+        Msg::RecenterWindow => "RecenterWindow",
     }
 }
 
@@ -1496,6 +1502,11 @@ mod tests {
         assert_eq!(t(Locale::ZhCn, Msg::Stop), "停止");
         assert_eq!(t(Locale::En, Msg::AppName), "Scrcpy Desk");
         assert_eq!(t(Locale::ZhCn, Msg::AppName), "Scrcpy Desk");
+        assert_eq!(
+            t(Locale::En, Msg::RecenterWindow),
+            "Bring the mirror window to front"
+        );
+        assert_eq!(t(Locale::ZhCn, Msg::RecenterWindow), "把镜像窗口调到眼前");
     }
 
     #[test]

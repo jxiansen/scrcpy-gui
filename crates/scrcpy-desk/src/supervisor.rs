@@ -832,6 +832,20 @@ impl Coordinator {
                 let adb = self.tools.adb.clone();
                 tokio::spawn(screenshot(adb, key, bus));
             }
+            Command::Recenter { key } => {
+                // `DeskApp::ui` answers recenter synchronously on the UI thread
+                // (pid table + Win32 move, so the log/toast can say whether it
+                // worked); reaching the supervisor means a caller bypassed
+                // that path. Log it instead of silently dropping the request.
+                self.bus.log(
+                    LogLevel::Warn,
+                    "desk",
+                    format!(
+                        "Recenter for {} is handled on the UI thread; ignored by the supervisor",
+                        key.0
+                    ),
+                );
+            }
             Command::ListCameras { key } => {
                 let bus = self.bus.clone();
                 let scrcpy = self.tools.scrcpy.clone();

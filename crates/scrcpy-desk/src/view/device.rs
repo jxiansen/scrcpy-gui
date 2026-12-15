@@ -630,6 +630,16 @@ fn live_page(
                                     .text_sm()
                                     .muted();
                                 ui.text(t(locale, Msg::RecenterHint)).text_sm().muted();
+                                ui.row().gap(8).items_center().children(|ui| {
+                                    if ui
+                                        .button(t(locale, Msg::RecenterWindow))
+                                        .icon(IconName::Locate)
+                                        .outline()
+                                        .clicked()
+                                    {
+                                        commands.push(Command::Recenter { key: key.clone() });
+                                    }
+                                });
                             });
                             mirror_art(ui, theme);
                         });

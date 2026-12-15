@@ -16,8 +16,8 @@ use crate::i18n::{Msg, t};
 use crate::persist::{self, Config, Debounce, Loaded, WindowConfig};
 use crate::platform::{self, Platform, SingleInstance};
 use crate::state::{
-    AppEvent, CloseBehavior, DeskState, LogLevel, LogLine, Notice, TrayAction, WirelessEndpoint,
-    apply, push_notice,
+    AppEvent, CloseBehavior, DeskState, DeviceKey, LogLevel, LogLine, Notice, TrayAction,
+    WirelessEndpoint, apply, push_notice,
 };
 use crate::theme;
 use crate::view;
@@ -507,14 +507,39 @@ impl DeskApp {
         }
     }
 
-    /// The global accelerator target. The selected device must be running; the
-    /// supervisor's pid table (serial → pid+generation) backs
-    /// `Backend::recenter`, and a decline means no visible mirror window was
-    /// found for that pid.
+    /// The global accelerator target: the selected device. Kept as the
+    /// hotkey entry point; it resolves the selection and then shares
+    /// [`DeskApp::recenter_for`] with the live page's button.
     fn recenter(&mut self) {
-        // A hotkey press that does nothing must still say so somewhere
-        // visible: the log line stays for the record, the toast is for
-        // the person who pressed the keys with the console closed.
+        let locale = self.state.settings.locale;
+        let Some(key) = self.state.selected.clone() else {
+            self.log(
+                LogLevel::Warn,
+                "hotkey",
+                "Recenter ignored: no device is selected",
+            );
+            push_notice(
+                &mut self.state,
+                Notice::Message {
+                    title: t(locale, Msg::RecenterFailed).to_string(),
+                    description: String::new(),
+                    danger: true,
+                },
+            );
+            return;
+        };
+        self.recenter_for(&key, "hotkey");
+    }
+
+    /// Brings the mirror window of `key` to the front. The device must be
+    /// running; the supervisor's pid table (serial → pid+generation) backs
+    /// `Backend::recenter`, and a decline means no visible mirror window was
+    /// found for that pid. `source` is the log source ("hotkey" for the
+    /// accelerator, "desk" for the button).
+    fn recenter_for(&mut self, key: &DeviceKey, source: &'static str) {
+        // A request that does nothing must still say so somewhere visible:
+        // the log line stays for the record, the toast is for the person who
+        // pressed the keys (or the button) with the console closed.
         let locale = self.state.settings.locale;
         let decline = |state: &mut DeskState, description: String| {
             push_notice(
@@ -526,32 +551,23 @@ impl DeskApp {
                 },
             );
         };
-        let Some(key) = self.state.selected.clone() else {
-            self.log(
-                LogLevel::Warn,
-                "hotkey",
-                "Recenter ignored: no device is selected",
-            );
-            decline(&mut self.state, String::new());
-            return;
-        };
         if !self
             .state
-            .device(&key)
+            .device(key)
             .is_some_and(|device| device.is_running())
         {
             self.log(
                 LogLevel::Warn,
-                "hotkey",
+                source,
                 format!("Recenter ignored: {} has no running session", key.0),
             );
             decline(&mut self.state, key.0.clone());
             return;
         }
-        if self.backend.recenter(&key) {
+        if self.backend.recenter(key) {
             self.log(
                 LogLevel::Info,
-                "hotkey",
+                source,
                 format!("Recentered the mirror window of {}", key.0),
             );
             // The window moved on another screen: say so here too, the hotkey
@@ -567,7 +583,7 @@ impl DeskApp {
         } else {
             self.log(
                 LogLevel::Warn,
-                "hotkey",
+                source,
                 format!(
                     "Recenter requested, but no visible mirror window was found for {}",
                     key.0
@@ -640,8 +656,16 @@ impl App for DeskApp {
         // Widgets never touch processes: they only hand commands to the backend
         // after the tree is declared. The fake backend answers immediately; the
         // real one returns an empty vector and posts events later.
+        //
+        // `Recenter` is the one exception: it must answer synchronously (the
+        // pid table plus the Win32 move live on this thread, and the log line
+        // and toast need the outcome now), so it goes to `recenter_for` —
+        // the same path as the global hotkey — instead of `Backend::execute`.
         for command in commands {
-            self.dispatch(command);
+            match command {
+                Command::Recenter { key } => self.recenter_for(&key, "desk"),
+                other => self.dispatch(other),
+            }
         }
     }
 
@@ -877,5 +901,72 @@ mod tests {
         assert!(!t(Locale::En, Msg::TrayQuit).is_empty());
         assert_eq!(t(Locale::En, Msg::TrayQuit), "Quit");
         assert_eq!(t(Locale::ZhCn, Msg::TrayQuit), "退出");
+    }
+
+    /// The live page's button and the hotkey share `recenter_for`: with the
+    /// demo backend (which declines — it has no window) a running device gets
+    /// the honest decline toast plus a log line under the caller's source.
+    #[test]
+    fn recenter_for_declines_honestly_when_the_backend_moves_nothing() {
+        let mut app = app();
+        let key = DeviceKey("PIXEL8PRO".into());
+        assert!(app.state.device(&key).unwrap().is_running());
+
+        app.recenter_for(&key, "desk");
+
+        assert!(app.state.logs.iter().any(|line| {
+            line.source == "desk"
+                && line.level == LogLevel::Warn
+                && line.text.contains("no visible mirror window")
+        }));
+        let failed = t(app.state.settings.locale, Msg::RecenterFailed);
+        assert!(matches!(
+            app.state.notices.last(),
+            Some(Notice::Message { title, danger: true, .. }) if title == failed
+        ));
+    }
+
+    #[test]
+    fn recenter_for_a_device_without_a_session_declines_without_touching_the_backend() {
+        let mut app = app();
+        let key = DeviceKey("PX7DEMO01".into());
+        assert!(!app.state.device(&key).unwrap().is_running());
+
+        app.recenter_for(&key, "desk");
+
+        assert!(
+            app.state.logs.iter().any(|line| {
+                line.source == "desk" && line.text.contains("has no running session")
+            })
+        );
+        let failed = t(app.state.settings.locale, Msg::RecenterFailed);
+        assert!(matches!(
+            app.state.notices.last(),
+            Some(Notice::Message { title, danger: true, .. }) if title == failed
+        ));
+    }
+
+    /// The hotkey keeps its old log source and its no-selection decline.
+    #[test]
+    fn the_hotkey_still_logs_as_hotkey_and_declines_without_a_selection() {
+        let mut app = app();
+        app.recenter();
+        assert!(app.state.logs.iter().any(|line| {
+            line.source == "hotkey" && line.text.contains("no visible mirror window")
+        }));
+
+        let mut unselected = DeskApp::with_state(
+            DeskState::blank(),
+            Box::new(crate::backend::FakeBackend::new()),
+        );
+        unselected.recenter();
+        assert!(unselected.state.logs.iter().any(|line| {
+            line.source == "hotkey" && line.text.contains("no device is selected")
+        }));
+        let failed = t(unselected.state.settings.locale, Msg::RecenterFailed);
+        assert!(matches!(
+            unselected.state.notices.last(),
+            Some(Notice::Message { title, danger: true, .. }) if title == failed
+        ));
     }
 }
