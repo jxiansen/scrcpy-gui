@@ -255,14 +255,14 @@ fn build_tray(
     // Handlers run on the tray's message thread; they only report.
     let menu_sender = sender.clone();
     let menu_waker = waker.clone();
-    tray_icon::menu::MenuEvent::set_event_handler(Some(
+    tray_icon::menu::MenuEvent::set_event_handler(Some(std::sync::Arc::new(
         move |event: tray_icon::menu::MenuEvent| {
             if let Some(action) = tray_action(event.id().as_ref()) {
                 let _ = menu_sender.send(AppEvent::Tray(action));
                 menu_waker.wake();
             }
         },
-    ));
+    )));
     let click_sender = sender;
     let click_waker = waker.clone();
     TrayIconEvent::set_event_handler(Some(move |event: tray_icon::TrayIconEvent| {

@@ -402,7 +402,7 @@ pub fn close_windows_for_pid(pid: u32) -> usize {
         unsafe extern "system" fn visit(
             window: windows_sys::Win32::Foundation::HWND,
             data: LPARAM,
-        ) -> windows_sys::Win32::Foundation::BOOL {
+        ) -> windows_sys::core::BOOL {
             // SAFETY: `data` is the `&mut Search` passed to `EnumWindows`.
             let search = unsafe { &mut *(data as *mut Search) };
             let mut owner = 0u32;
@@ -509,7 +509,7 @@ pub fn recenter_window_for_pid(pid: u32) -> bool {
         unsafe extern "system" fn visit(
             window: windows_sys::Win32::Foundation::HWND,
             data: LPARAM,
-        ) -> windows_sys::Win32::Foundation::BOOL {
+        ) -> windows_sys::core::BOOL {
             // SAFETY: `data` is the `&mut Search` passed to `EnumWindows`.
             let search = unsafe { &mut *(data as *mut Search) };
             let mut owner = 0u32;

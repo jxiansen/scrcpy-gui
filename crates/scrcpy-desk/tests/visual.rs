@@ -195,7 +195,7 @@ fn read_png(path: &Path) -> (u32, u32, Vec<u8>) {
     let mut reader = decoder
         .read_info()
         .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
-    let mut buffer = vec![0; reader.output_buffer_size()];
+    let mut buffer = vec![0; reader.output_buffer_size().expect("png buffer size")];
     let info = reader
         .next_frame(&mut buffer)
         .unwrap_or_else(|error| panic!("cannot decode {}: {error}", path.display()));

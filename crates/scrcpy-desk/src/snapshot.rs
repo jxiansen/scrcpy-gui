@@ -93,7 +93,7 @@ mod tests {
         assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
         let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
         let mut reader = decoder.read_info().expect("png header");
-        let mut buffer = vec![0; reader.output_buffer_size()];
+        let mut buffer = vec![0; reader.output_buffer_size().expect("png buffer size")];
         let info = reader.next_frame(&mut buffer).expect("png frame");
         assert_eq!((info.width, info.height), (1, 1));
         assert_eq!(&buffer[..4], &[0x12, 0x34, 0x56, 0x80]);

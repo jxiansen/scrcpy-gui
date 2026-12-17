@@ -227,7 +227,16 @@ fn extract_into<R: Read + Seek>(
         .map_err(|error| CoreError::io("canonicalize extraction directory", error))?;
 
     let common_root = if policy.strip_common_root {
-        find_common_root(archive.file_names().filter(|name| policy.allows(name)))
+        let names = archive
+            .file_names()
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(map_zip_error)?;
+        find_common_root(
+            names
+                .iter()
+                .map(|name| name.as_ref())
+                .filter(|name| policy.allows(name)),
+        )
     } else {
         None
     };
@@ -235,7 +244,7 @@ fn extract_into<R: Read + Seek>(
     let mut total_written = 0u64;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(map_zip_error)?;
-        let archive_name = entry.name().to_string();
+        let archive_name = entry.name().map_err(map_zip_error)?.into_owned();
         if entry.is_dir() {
             continue;
         }

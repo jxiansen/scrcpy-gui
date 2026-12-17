@@ -2,7 +2,7 @@
 name = "scrcpy-desk"
 version = "0.2.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.92"
 license = "MIT"
 description = "Scrcpy Desk: a CPUI desktop console for scrcpy"
 publish = false
@@ -10,7 +10,7 @@ publish = false
 [dependencies]
 # `i18n` enables CPUI's Fluent catalogs (`cpui::i18n`): the UI copy lives in
 # `locales/<tag>/app.ftl` (scheme §4.6), not in a hand-written table.
-cpui = { version = "0.2", features = ["i18n"] }
+cpui = { version = "0.3", features = ["i18n"] }
 # The framework-agnostic domain core: adb argv builders and parsers, scrcpy
 # argument construction, exit codes, diagnostics and the pure session rules.
 # The supervisor in this crate owns every process; the core owns every string.
@@ -25,7 +25,7 @@ tokio = { version = "1", features = [
     "macros",
 ] }
 # `--snap` PNG encoding (scheme §5.2 style visual evidence without a window).
-png = "0.17"
+png = "0.18"
 # `config.toml` at %APPDATA%\ScrcpyDesk (scheme §4.5): serde + TOML + the
 # platform config directory. Cross-platform, unlike the integrations below.
 serde = { version = "1", features = ["derive"] }
@@ -35,11 +35,11 @@ directories = "6"
 [target.'cfg(windows)'.dependencies]
 # Tray icon, global hotkey and the single-instance local socket (§4.4). These
 # live in `src/platform.rs`; Linux/macOS get the logged stubs in that file.
-tray-icon = "0.21"
-global-hotkey = "0.6"
+tray-icon = "0.28"
+global-hotkey = "0.11"
 interprocess = "2"
 # Job Objects, WM_CLOSE and process termination (§4.3/§4.7).
-windows-sys = { version = "0.59", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Security",
