@@ -52,7 +52,7 @@ pub fn page(
                     ui,
                     t(locale, Msg::Version),
                     &format!(
-                        "Scrcpy Desk {} · scrcpy {} · adb {} · cpui 0.2",
+                        "Scrcpy Desk {} · scrcpy {} · adb {} · cpui 0.3",
                         env!("CARGO_PKG_VERSION"),
                         state.tools.scrcpy,
                         state.tools.adb

@@ -6,7 +6,6 @@
 app-name = Scrcpy Desk
 add-device = Add device
 settings = Settings
-diagnostics = Diagnostics
 devices = Devices
 refresh-devices = Refresh devices
 wireless = Wireless
@@ -44,7 +43,6 @@ wireless-connected = Connected
 wireless-connecting = Connecting…
 wireless-disconnected = Not connected
 wireless-forget = Forget this device
-wireless-empty = No saved endpoints yet.
 
 ## Device list and the empty state.
 
@@ -65,20 +63,13 @@ status-failed = Failed
 
 ## Device page.
 
-session = This session
-session-config = Config
-session-audio = Audio
 session-behavior = Behavior
-session-window = Mirror window
-session-window-standalone = Standalone (scrcpy)
 copy-command = Copy command
-restart-apply = Restart and apply
 stop = Stop
 start = Start mirroring
 record = Record
 stop-recording = Stop recording
 screenshot = Screenshot
-more = More
 launch-settings = Launch settings
 preset = Preset
 max-size = Resolution cap
@@ -115,11 +106,8 @@ open-log-directory = Open log folder
 search-logs = Search logs
 console-empty = No log lines match the filter.
 
-## Status bar and Diagnostics.
-
 tools-ready = Tools ready
 tools-missing = Tools not found
-background-tasks = Background tasks
 version = Version
 adb-status = adb status
 adb-running = running
@@ -141,7 +129,6 @@ adb-path = adb executable
 browse = Browse
 record-dir = Recording folder
 settings-hint = Changes are saved automatically.
-i18n-todo = UI copy comes from the Fluent catalogs under locales/.
 
 ## System integration (scheme §4.4).
 
@@ -205,16 +192,13 @@ toast-command-copied = Command copied
 toast-report-copied = Report copied
 toast-screenshot-saved = Screenshot saved
 toast-screenshot-failed = Screenshot failed
-toast-restarting = Restarting with the new settings
 open-folder = Open folder
 
 ## Labels added for the rail, empty state and form groups.
 
-serial = Serial
 picture = Picture
 audio-quality = Audio quality
 recording = Recording
-next-start-hint = Changes take effect on the next start. The current session keeps its settings.
 view-logs = View logs
 clear-logs = Clear logs
 console-no-logs = No log lines yet.
@@ -226,11 +210,6 @@ forget-confirm = Forget this endpoint?
 manual-connect = Manual connect
 manual-connect-hint = For a phone that is already paired: enter its debug address (IP:port).
 connect-address = Debug address
-empty-step-usb-debug = Enable Developer options and USB debugging.
-empty-step-authorize = Connect by USB and allow debugging on the phone.
-empty-step-start = Pick the device on the left, then start mirroring.
-start-info = Starting
-next-step = Next step
 checking-update = Checking for updates…
 update-not-configured = Update checks are not configured for this build.
 update-fetch-failed = Could not reach the update server. Check your connection and try again.
@@ -251,8 +230,6 @@ screenshot-needs-ready = The device is not ready, so a screenshot is not availab
 screenshot-needs-tools = adb was not found, so a screenshot is not available.
 toast-recording-started = Recording started; the session was restarted
 toast-recording-stopped = Recording stopped; the session was restarted
-copy-session-command = Copy session command
-restart-apply-hint = Restarts the current session; a recording in progress ends.
 camera-advanced = Advanced options
 dismiss = Dismiss
 reset-defaults = Reset to defaults
@@ -264,7 +241,6 @@ toast-adb-restarted = The adb server was restarted
 toast-adb-restart-failed = Restarting adb failed
 toast-recentered = The mirror window was recentered
 tool-paths-apply-hint = A typed path applies when you press Enter or click Re-detect tools.
-settings-top-bar-hint = Appearance and language are under Appearance & themes below.
 undo = Undo
 theme = Theme
 theme-light = Light themes

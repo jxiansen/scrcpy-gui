@@ -1,6 +1,7 @@
 # Visual goldens and release assets are binary: never normalise their bytes.
-# Text line endings are left alone (the locale catalogs are historically CRLF);
-# .editorconfig pins LF for newly created source/config files instead.
+# Text line endings are not normalised globally. The two active Fluent catalogs
+# currently have mixed line endings and are left untouched pending a dedicated
+# normalisation change; .editorconfig pins LF for active source/config files.
 *.png binary
 *.ico binary
 *.exe binary

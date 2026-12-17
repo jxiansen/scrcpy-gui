@@ -27,9 +27,9 @@ use crate::win32;
 pub const MAIN_WIDTH: u32 = 1200;
 /// Main window height, logical pixels.
 pub const MAIN_HEIGHT: u32 = 810;
-/// Minimum size so the rail, launch settings and console still fit.
+/// Minimum width so the sidebar and main page still fit.
 pub const MAIN_MIN_WIDTH: u32 = 960;
-/// Minimum height.
+/// Minimum height so the main page fits vertically.
 pub const MAIN_MIN_HEIGHT: u32 = 640;
 
 /// Options for the event loop. The window itself opens from `update` so the
@@ -307,7 +307,7 @@ impl DeskApp {
             .observe(current, now, &mut |text| message = Some(text));
         if let Some(text) = message {
             self.log(LogLevel::Warn, "config", text.clone());
-            // A failed save is invisible otherwise: the console may be closed.
+            // A failed save is invisible otherwise while Diagnostics is not open.
             let locale = self.state.settings.locale;
             push_notice(
                 &mut self.state,
@@ -539,7 +539,7 @@ impl DeskApp {
     fn recenter_for(&mut self, key: &DeviceKey, source: &'static str) {
         // A request that does nothing must still say so somewhere visible:
         // the log line stays for the record, the toast is for the person who
-        // pressed the keys (or the button) with the console closed.
+        // pressed the keys (or the button) while Diagnostics is not open.
         let locale = self.state.settings.locale;
         let decline = |state: &mut DeskState, description: String| {
             push_notice(
@@ -873,12 +873,12 @@ mod tests {
         let mut app = app();
         app.state.settings.close_behavior = CloseBehavior::Tray;
         app.state.settings.hotkey_enabled = false;
-        app.state.console_open = false;
+        app.state.settings.native_title_bar = true;
         let config = app.current_config();
         let mut state = DeskState::blank();
         config.apply(&mut state);
         assert_eq!(state.settings, app.state.settings);
-        assert!(!state.console_open);
+        assert!(state.settings.native_title_bar);
     }
 
     /// Closing with sessions running asks first: the first close request is

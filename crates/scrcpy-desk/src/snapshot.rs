@@ -2,7 +2,7 @@
 //! (scheme §5.2).
 //!
 //! This is the cheap visual evidence path: CPUI's `Offscreen` renders the real
-//! `view::render` at 1200×890 with the demo backend's state, and the RGBA
+//! `view::render` at 1200×810 with the demo backend's state, and the RGBA
 //! pixels are encoded with the `png` crate. It touches no process and no
 //! clipboard, so it is safe in CI.
 

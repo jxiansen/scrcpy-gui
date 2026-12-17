@@ -1,6 +1,5 @@
 version: 2
 updates:
-  # The workspace root is the only Cargo manifest left (src-tauri was removed).
   - package-ecosystem: cargo
     directory: /
     schedule:
@@ -13,14 +12,6 @@ updates:
         update-types:
           - minor
           - patch
-    # Rune's three git dependencies and the eight [patch.crates-io] forks are
-    # pinned to one dev revision and cannot be managed by dependabot. Upgrade
-    # them manually; scripts/check.py enforces that all eleven revs stay equal.
-    # `windows` and `parley` are tied to Rune's patched dependency set: a
-    # standalone bump desynchronises it, so dependabot must leave them alone.
-    ignore:
-      - dependency-name: windows
-      - dependency-name: parley
 
   - package-ecosystem: github-actions
     directory: /

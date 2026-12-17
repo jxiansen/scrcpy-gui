@@ -8,7 +8,7 @@ use cpui::{Edges, ToastPosition, Ui};
 
 use crate::backend::Command;
 use crate::i18n::{Msg, t};
-use crate::state::{DeskState, Notice};
+use crate::state::{DeskState, Notice, Route};
 use crate::view::pairing;
 
 cpui::actions! {
@@ -18,7 +18,7 @@ cpui::actions! {
         OpenScreenshotFolder = "open-screenshot-folder",
         /// Open the app's log folder.
         OpenLogFolder = "open-log-folder",
-        /// Expand the console.
+        /// Open Diagnostics to inspect the console.
         ShowConsole = "show-console",
         /// Bring back the wireless endpoint the last toast forgot.
         UndoForgetWireless = "undo-forget-wireless",
@@ -29,14 +29,9 @@ cpui::actions! {
 /// frame, after the shell: a toast is a window-level overlay.
 pub fn render(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command>) {
     let locale = state.settings.locale;
-    // Keep toasts above the console and the status bar they would cover.
-    let console = match state.console_open {
-        true => state.console_height,
-        false => 36.0,
-    };
     ui.set_toast_position(ToastPosition::BottomRight);
     ui.set_toast_insets(Edges {
-        bottom: console + 26.0,
+        bottom: 26.0,
         ..Edges::default()
     });
 
@@ -113,7 +108,7 @@ pub fn render(ui: &mut Ui<'_>, state: &mut DeskState, commands: &mut Vec<Command
         commands.push(Command::OpenLogDirectory);
     }
     if ui.action(ToastAction::ShowConsole) {
-        state.console_open = true;
+        state.route = Route::Diagnostics;
     }
     if ui.action(ToastAction::UndoForgetWireless) {
         // The restored endpoint rides the next synced snapshot back to

@@ -24,9 +24,9 @@ pub(super) fn link_color(link: WirelessLink, theme: &Theme) -> Color {
     }
 }
 
-/// The window's quiet top bar: the app mark and name on the left, the window
-/// buttons on the right. Appearance, language and adding devices live where
-/// their actions belong, not here.
+/// The window's quiet top bar: the app mark and name on the left, then the
+/// command-palette and window buttons on the right. Appearance, language and
+/// adding devices live where their actions belong, not here.
 pub fn top_bar(ui: &mut Ui<'_>, state: &mut DeskState) {
     let theme = ui.theme();
     let locale = state.settings.locale;

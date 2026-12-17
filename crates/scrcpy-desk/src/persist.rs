@@ -1,10 +1,10 @@
 //! `config.toml`: the human-readable settings file (scheme §4.5).
 //!
 //! One file under the platform's per-user config directory — on Windows
-//! `%APPDATA%\ScrcpyDesk\config.toml` — holding the app appearance, locale,
-//! close behavior, global-shortcut preference, tool path overrides, recording
-//! folder, console visibility, saved wireless endpoints and the last window
-//! geometry.
+//! `%APPDATA%\ScrcpyDesk\config.toml` — holding the app appearance and theme,
+//! locale, close behavior, global-shortcut preference, native title-bar
+//! choice, tool path overrides, recording folder, next-launch draft, saved
+//! wireless endpoints and the last window geometry.
 //!
 //! The domain state never touches the disk: [`Config::from_state`] snapshots
 //! what should be written and [`Config::apply`] folds a loaded file back into
@@ -22,10 +22,7 @@ use directories::{BaseDirs, UserDirs};
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::Locale;
-use crate::state::{
-    CONSOLE_HEIGHT, CONSOLE_MAX_HEIGHT, CONSOLE_MIN_HEIGHT, CloseBehavior, DeskState, Draft,
-    WirelessEndpoint,
-};
+use crate::state::{CloseBehavior, DeskState, Draft, WirelessEndpoint};
 use crate::theme::ThemeChoice;
 
 /// Config schema version. Unknown fields are ignored when reading; a future
@@ -108,9 +105,6 @@ pub struct AppConfig {
     pub hotkey: bool,
     /// Use the system title bar instead of the app's own; applied on launch.
     pub native_title_bar: bool,
-    pub console_open: bool,
-    /// The console pane's height in logical pixels; clamped when applied.
-    pub console_height: f32,
     pub record_dir: String,
 }
 
@@ -123,10 +117,6 @@ impl Default for AppConfig {
             close_behavior: CloseBehaviorSetting::Quit,
             hotkey: true,
             native_title_bar: false,
-            // The console is folded away until something needs it: on a short
-            // window an open log pane pushes the launch settings off-screen.
-            console_open: false,
-            console_height: CONSOLE_HEIGHT,
             record_dir: default_record_dir(),
         }
     }
@@ -264,8 +254,6 @@ impl Config {
                 close_behavior: CloseBehaviorSetting::from_state(state.settings.close_behavior),
                 hotkey: state.settings.hotkey_enabled,
                 native_title_bar: state.settings.native_title_bar,
-                console_open: state.console_open,
-                console_height: state.console_height,
                 record_dir: state.settings.record_dir.clone(),
             },
             window,
@@ -309,12 +297,6 @@ impl Config {
         state.draft.record_path = self.app.record_dir.clone();
         // A recording draft reopens the group it lives in.
         state.recording_open = state.draft.record;
-        state.console_open = self.app.console_open;
-        // A hand-edited or stale value must not starve either pane.
-        state.console_height = self
-            .app
-            .console_height
-            .clamp(CONSOLE_MIN_HEIGHT, CONSOLE_MAX_HEIGHT);
         // Replaces the demo fixture too: only endpoints that were actually
         // saved may ever reach `adb connect`, so a demo run cannot leak a fake
         // address into the next real launch. Invalid or hand-edited rows are
@@ -547,8 +529,6 @@ mod tests {
                 close_behavior: CloseBehaviorSetting::Tray,
                 hotkey: false,
                 native_title_bar: true,
-                console_open: false,
-                console_height: 260.0,
                 record_dir: String::from(r"D:\captures\phone"),
             },
             window: Some(WindowConfig::new(120.0, 80.0, 1180.0, 760.0, true)),
@@ -595,8 +575,9 @@ mod tests {
         let text = std::fs::read_to_string(&path).expect("read back");
         assert!(text.contains("close_behavior = \"tray\""));
         assert!(text.contains("language = \"en\""));
-        assert!(text.contains("console_open = false"));
         assert!(text.contains("hotkey = false"));
+        assert!(!text.contains("console_open"));
+        assert!(!text.contains("console_height"));
         assert!(text.contains("record_dir = "));
         assert!(text.contains("[window]"));
         assert!(text.contains("maximized = true"));
@@ -667,7 +648,6 @@ mod tests {
         state.draft.bitrate = crate::state::Bitrate::Mbps16;
         state.draft.turn_screen_off = true;
         state.draft.record = true;
-        state.console_open = false;
         let window = WindowConfig::new(10.0, 20.0, 1200.0, 890.0, false);
         let config = Config::from_state(&state, Some(window));
 
@@ -683,8 +663,15 @@ mod tests {
         assert!(restored.draft.record);
         assert!(restored.recording_open);
         assert_eq!(restored.wireless, state.wireless);
-        assert!(!restored.console_open);
-        assert_eq!(restored.console_height, state.console_height);
+    }
+
+    #[test]
+    fn legacy_console_fields_are_ignored() {
+        let config: Config =
+            toml::from_str("schema = 1\n[app]\nconsole_open = true\nconsole_height = 320.0\n")
+                .expect("an older config still loads");
+        assert_eq!(config.app.appearance, AppearanceSetting::System);
+        assert_eq!(config.app.theme, ThemeChoice::default());
     }
 
     /// The saved endpoint list is part of `config.toml`; a row that is not a

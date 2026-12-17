@@ -1,4 +1,4 @@
-# Python (visual regression scripts)
+# Python bytecode from the archived tooling under legacy/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -8,18 +8,11 @@ target/
 crates/scrcpy-desk/dist/
 *.pdb
 
-# Headless render artefacts
+# Headless snapshot artifact
 out.png
-tree.json
-script.json
 
-# Generated visual diff reports
-tests/visual/out/
-
-# scrcpy binaries and downloads (never commit binaries)
-scrcpy-bin/
-scrcpy_temp.zip
-scrcpy_temp.tar.gz
+# Generated reports from the archived Rune visual harness
+legacy/tests-visual/out/
 
 # Local settings / secrets
 .env
@@ -27,7 +20,6 @@ scrcpy_temp.tar.gz
 
 # OS / IDE
 .vscode/*
-!.vscode/extensions.json
 .idea/
 .DS_Store
 Thumbs.db

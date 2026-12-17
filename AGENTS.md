@@ -1,7 +1,7 @@
 # AGENTS.md — Scrcpy Desk (CPUI edition)
 
-Scrcpy Desk is a native Rust desktop console for [scrcpy](https://github.com/Genymobile/scrcpy), built on [CPUI](https://github.com/DEEIX-AI/cpui) 0.2
-(crates.io, CPU-rendered immediate-mode UI). It replaced the Rune-based ScrcpyGUI; the old tree is archived under `legacy/` and is not built. The design source of truth is `docs/cpui-scheme-from-scratch.md`.
+Scrcpy Desk is a native Rust desktop console for [scrcpy](https://github.com/Genymobile/scrcpy), built on [CPUI](https://github.com/DEEIX-AI/cpui) 0.3
+(crates.io, CPU-rendered immediate-mode UI). It replaced the Rune-based ScrcpyGUI; the old tree is archived under `legacy/` and is not built. Current behavior and invariants are defined by the code and this file; `docs/cpui-scheme-from-scratch.md` is a historical design record (including a 2026-12-15 snapshot), not current-state documentation.
 
 ## Commands
 
@@ -11,7 +11,8 @@ Scrcpy Desk is a native Rust desktop console for [scrcpy](https://github.com/Gen
   `crates/scrcpy-desk/tests/golden/`.
 - `cargo xtask snap out.png` — headless Offscreen snapshot (no window).
 - `cargo xtask e2e` — adb/device sanity check plus manual acceptance steps.
-- `cargo xtask dist` — release build.
+- `cargo xtask dist` — builds an NSIS installer when `cargo-packager` is available on Windows;
+  otherwise (or if packaging fails) builds the bare release binary.
 - `cargo run -p scrcpy-desk` — the real app. Env: `SCRCPY_DESK_FAKE=1` (demo backend), `SCRCPY_DESK_SCRCPY` /
   `SCRCPY_DESK_ADB` (tool paths), `SCRCPY_DESK_NO_DOWNLOAD=1` (disable first-run tool download),
   `SCRCPY_DESK_TOOLS_ROOT` (managed tools root override), `SCRCPY_DESK_UPDATE_REPO=owner/repo` (enables the
@@ -29,14 +30,14 @@ Rust is pinned by `rust-toolchain.toml` (1.99.1; CPUI itself needs >= 1.89). The
 - `crates/scrcpy-desk/` — the CPUI app. `Backend` trait is the only seam: `FakeBackend` (demo) vs
   `RealBackend` (supervisor). Swap = one line in `main.rs`. `DeskState::apply(AppEvent)` is a pure reducer
   (no I/O, no clock reads) so Offscreen tests can drive it without a runtime.
-- UI shell (`src/view/mod.rs`, `chrome.rs`, `device.rs`, `settings.rs`, `diagnostics.rs`): top bar holds only
-  the app mark/name plus self-drawn window buttons (hidden when `native_title_bar` is on — see Settings,
-  restart-effective); appearance/language are not here. The sidebar shows only when devices are non-empty
-  and width >= 720; wireless saved endpoints render only when `wireless` is non-empty. There is no bottom
-  console or status bar on the main screen — the console card lives in Diagnostics. Routes
-  (`state.rs::Route`): `Device` (default), `Advanced`, `Settings`, `Themes`, `Diagnostics`. Wi-Fi pairing
-  is still a modal dialog (`view/pairing.rs`), not a route. `view/palette.rs` adds Ctrl+K command palette,
-  Ctrl+, Settings, Ctrl+Shift+D Diagnostics and F5 refresh.
+- UI shell (`src/view/mod.rs`, `chrome.rs`, `device.rs`, `settings.rs`, `diagnostics.rs`,
+  `palette.rs`): top bar holds the app mark/name, the command-palette button and self-drawn window buttons
+  (hidden when `native_title_bar` is on — see Settings, restart-effective); appearance/language are not
+  here. The sidebar shows only when devices are non-empty and width >= 720; wireless saved endpoints
+  render only when `wireless` is non-empty. There is no bottom console or status bar on the main screen —
+  the console card lives in Diagnostics. Routes (`state.rs::Route`): `Device` (default), `Advanced`,
+  `Settings`, `Themes`, `Diagnostics`. Wi-Fi pairing is a modal dialog (`view/pairing.rs`), not a route.
+  `view/palette.rs` adds Ctrl+K command palette, Ctrl+, Settings, Ctrl+Shift+D Diagnostics and F5 refresh.
 - Device is one screen that follows the phone's state (`view/device.rs`): empty (no sidebar; Wi-Fi pairing
   primary action + refresh; tools-missing card links to Settings), ready (centered device info,
   mode-specific start button, preset line + Advanced entry), live Starting/Running/Stopping (status +
@@ -68,13 +69,13 @@ Rust is pinned by `rust-toolchain.toml` (1.99.1; CPUI itself needs >= 1.89). The
   single instance (`interprocess` local socket, fixed `show` message). Tray and hotkey handles must be
   created on the CPUI main thread (they need a Win32 message pump) and kept alive in `Platform`.
 - Persistence: `%APPDATA%\ScrcpyDesk\config.toml` via `persist.rs` (400ms debounce, `.bak` on parse failure,
-  window geometry restore). Wireless endpoints, theme choice and `native_title_bar` persist; pairing codes
-  never do.
-- i18n: Fluent catalogs in `crates/scrcpy-desk/locales/<tag>/app.ftl` (en-US source, zh-CN translation),
-  installed lazily by `i18n.rs` which keeps the `t(locale, Msg) -> &'static str` API via a leaked static
-  table. Count/plural helpers stay in code (CPUI 0.2 formats only in the process language). Two languages
-  ship today (en-US, zh-CN); adding one = new `.ftl` + one `add` call + human review. `Locale::from_tag`
-  maps every `zh` tag to Simplified Chinese and any other unknown language to English.
+  window geometry restore). Appearance, language, theme choice, close behavior, hotkey, `native_title_bar`,
+  `[launch]` draft, tool paths, recording folder and wireless endpoints persist; pairing codes never do.
+- i18n: one Fluent `app.ftl` per locale under `crates/scrcpy-desk/locales/<tag>/` (en-US source,
+  zh-CN translation), installed lazily by `i18n.rs` (leaked static table behind `t(locale, Msg)`).
+  Count/plural helpers stay in code because CPUI 0.3 formats only in the process-global language.
+  `en-US` and `zh-CN` ship today; adding one = new `.ftl` + one `add` call + human review.
+  `Locale::from_tag` maps every `zh` tag to Simplified Chinese and any other unknown language to English.
 
 ## Testing
 
@@ -84,10 +85,8 @@ Rust is pinned by `rust-toolchain.toml` (1.99.1; CPUI itself needs >= 1.89). The
 - `cargo test -p scrcpy-desk --test visual` — Offscreen golden compare (channel delta ≤4, ≤0.5% pixels over
   tolerance) plus accessibility-tree and overflow assertions across window sizes. Bless with
   `SCRCPY_DESK_BLESS=1`. Goldens are font-rasterisation sensitive: captured on Windows; Linux CI runs unit
-  tests only. The 11 golden scenes are `device-dark`, `device-light`, `ready-light`, `empty-dark`,
-  `advanced-dark`, `themes-dark`, `settings-light`, `diagnostics-light`, `narrow-900-dark`,
-  `small-1080x746`, `small-960x640`. Do not hard-code total test counts in docs — cite the current
-  `cargo xtask ci` output instead.
+  tests only. Keep golden scene expectations in `crates/scrcpy-desk/tests/visual.rs`; do not hard-code
+  total test counts in docs — cite the current `cargo xtask ci` output instead.
 - Real-device acceptance is manual: `cargo xtask e2e` prints the steps; verify mirror start/stop leaves no
   orphan processes.
 

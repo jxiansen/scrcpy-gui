@@ -9,8 +9,8 @@
 //! ## Why there is still a table behind `t`
 //!
 //! The public API is `t(locale, msg)`: views pass the persisted [`Locale`]
-//! explicitly instead of reading CPUI's process-global language. CPUI 0.2 can
-//! format a message only in that global current language, so the catalogs are
+//! explicitly instead of reading CPUI's process-global language. CPUI formats
+//! messages in that global current language, so the catalogs are
 //! installed one language at a time to format every message in exactly that
 //! language, the resulting text is kept for the process lifetime, and the
 //! complete catalog is installed last for `cpui::t!` and the framework's own
@@ -18,10 +18,10 @@
 //! helpers below still format text, because they take a count.
 //!
 //! Messages with variables or plural branches stay in code (`devices_count`,
-//! `sessions_count`, `wireless_reconnecting`): they must be formatted in
-//! the caller's locale, which the current-language-only API cannot do. When
-//! those move to Fluent, they need a CPUI API that formats a message in a
-//! given language (or the app must follow the global language).
+//! `wireless_reconnecting`): they must be formatted in the caller's locale,
+//! which the current-language-only API cannot do. When those move to Fluent,
+//! they need a CPUI API that formats a message in a given language (or the app
+//! must follow the global language).
 
 use std::sync::OnceLock;
 
@@ -80,7 +80,6 @@ pub enum Msg {
     AppName,
     AddDevice,
     Settings,
-    Diagnostics,
     Devices,
     RefreshDevices,
     Wireless,
@@ -116,7 +115,6 @@ pub enum Msg {
     WirelessConnecting,
     WirelessDisconnected,
     WirelessForget,
-    WirelessEmpty,
     // Device list and the empty state.
     NoDevices,
     NoDevicesHint,
@@ -131,20 +129,13 @@ pub enum Msg {
     StatusOffline,
     StatusFailed,
     // Device page.
-    Session,
-    SessionConfig,
-    SessionAudio,
     SessionBehavior,
-    SessionWindow,
-    SessionWindowStandalone,
     CopyCommand,
-    RestartApply,
     Stop,
     Start,
     Record,
     StopRecording,
     Screenshot,
-    More,
     LaunchSettings,
     Preset,
     MaxSize,
@@ -176,10 +167,9 @@ pub enum Msg {
     OpenLogDirectory,
     SearchLogs,
     ConsoleEmpty,
-    // Status bar and Diagnostics.
+    // Tool status and Diagnostics.
     ToolsReady,
     ToolsMissing,
-    BackgroundTasks,
     Version,
     AdbStatus,
     AdbRunning,
@@ -199,7 +189,6 @@ pub enum Msg {
     Browse,
     RecordDir,
     SettingsHint,
-    I18nTodo,
     // System integration (scheme §4.4).
     SystemIntegration,
     CloseBehavior,
@@ -259,14 +248,11 @@ pub enum Msg {
     ToastReportCopied,
     ToastScreenshotSaved,
     ToastScreenshotFailed,
-    ToastRestarting,
     OpenFolder,
     // Labels added for the device rail, empty state and form groups.
-    Serial,
     Picture,
     AudioQuality,
     Recording,
-    NextStartHint,
     ViewLogs,
     ClearLogs,
     ConsoleNoLogs,
@@ -278,11 +264,6 @@ pub enum Msg {
     ManualConnect,
     ManualConnectHint,
     ConnectAddress,
-    EmptyStepUsbDebug,
-    EmptyStepAuthorize,
-    EmptyStepStart,
-    StartInfo,
-    NextStep,
     // Audit fixes: honest busy states, armed confirmations and one-shot
     // feedback the log used to swallow.
     CheckingUpdate,
@@ -307,8 +288,6 @@ pub enum Msg {
     ScreenshotNeedsTools,
     ToastRecordingStarted,
     ToastRecordingStopped,
-    CopySessionCommand,
-    RestartApplyHint,
     CameraAdvanced,
     Dismiss,
     ResetDefaults,
@@ -320,7 +299,6 @@ pub enum Msg {
     ToastAdbRestartFailed,
     ToastRecentered,
     ToolPathsApplyHint,
-    SettingsTopBarHint,
     Undo,
     // 主题：16 套内置主题，外加设置页的分组标签。
     Theme,
@@ -387,7 +365,7 @@ pub enum Msg {
 
 impl Msg {
     /// One entry per variant: the per-locale tables are indexed by `as usize`.
-    pub const COUNT: usize = 281;
+    pub const COUNT: usize = 259;
 
     /// Every variant, in declaration order. `t` indexes the table with
     /// `msg as usize`, and a test keeps this array aligned with the
@@ -396,7 +374,6 @@ impl Msg {
         Msg::AppName,
         Msg::AddDevice,
         Msg::Settings,
-        Msg::Diagnostics,
         Msg::Devices,
         Msg::RefreshDevices,
         Msg::Wireless,
@@ -431,7 +408,6 @@ impl Msg {
         Msg::WirelessConnecting,
         Msg::WirelessDisconnected,
         Msg::WirelessForget,
-        Msg::WirelessEmpty,
         Msg::NoDevices,
         Msg::NoDevicesHint,
         Msg::SelectDevice,
@@ -443,20 +419,13 @@ impl Msg {
         Msg::StatusUnauthorized,
         Msg::StatusOffline,
         Msg::StatusFailed,
-        Msg::Session,
-        Msg::SessionConfig,
-        Msg::SessionAudio,
         Msg::SessionBehavior,
-        Msg::SessionWindow,
-        Msg::SessionWindowStandalone,
         Msg::CopyCommand,
-        Msg::RestartApply,
         Msg::Stop,
         Msg::Start,
         Msg::Record,
         Msg::StopRecording,
         Msg::Screenshot,
-        Msg::More,
         Msg::LaunchSettings,
         Msg::Preset,
         Msg::MaxSize,
@@ -488,7 +457,6 @@ impl Msg {
         Msg::ConsoleEmpty,
         Msg::ToolsReady,
         Msg::ToolsMissing,
-        Msg::BackgroundTasks,
         Msg::Version,
         Msg::AdbStatus,
         Msg::AdbRunning,
@@ -507,7 +475,6 @@ impl Msg {
         Msg::Browse,
         Msg::RecordDir,
         Msg::SettingsHint,
-        Msg::I18nTodo,
         Msg::SystemIntegration,
         Msg::CloseBehavior,
         Msg::CloseBehaviorQuit,
@@ -562,13 +529,10 @@ impl Msg {
         Msg::ToastReportCopied,
         Msg::ToastScreenshotSaved,
         Msg::ToastScreenshotFailed,
-        Msg::ToastRestarting,
         Msg::OpenFolder,
-        Msg::Serial,
         Msg::Picture,
         Msg::AudioQuality,
         Msg::Recording,
-        Msg::NextStartHint,
         Msg::ViewLogs,
         Msg::ClearLogs,
         Msg::ConsoleNoLogs,
@@ -580,11 +544,6 @@ impl Msg {
         Msg::ManualConnect,
         Msg::ManualConnectHint,
         Msg::ConnectAddress,
-        Msg::EmptyStepUsbDebug,
-        Msg::EmptyStepAuthorize,
-        Msg::EmptyStepStart,
-        Msg::StartInfo,
-        Msg::NextStep,
         Msg::CheckingUpdate,
         Msg::UpdateNotConfigured,
         Msg::UpdateFetchFailed,
@@ -605,8 +564,6 @@ impl Msg {
         Msg::ScreenshotNeedsTools,
         Msg::ToastRecordingStarted,
         Msg::ToastRecordingStopped,
-        Msg::CopySessionCommand,
-        Msg::RestartApplyHint,
         Msg::CameraAdvanced,
         Msg::Dismiss,
         Msg::ResetDefaults,
@@ -618,7 +575,6 @@ impl Msg {
         Msg::ToastAdbRestartFailed,
         Msg::ToastRecentered,
         Msg::ToolPathsApplyHint,
-        Msg::SettingsTopBarHint,
         Msg::Undo,
         Msg::Theme,
         Msg::ThemeLight,
@@ -725,17 +681,6 @@ pub fn devices_count(locale: Locale, count: usize) -> String {
     }
 }
 
-/// "1 session" / "1 个会话".
-pub fn sessions_count(locale: Locale, count: usize) -> String {
-    match locale {
-        Locale::En => match count {
-            1 => String::from("1 session"),
-            _ => format!("{count} sessions"),
-        },
-        Locale::ZhCn => format!("{count} 个会话"),
-    }
-}
-
 /// "Records to D:\\captures\\clip.mkv" and its translation: the record path
 /// already names a file, so it is used as typed.
 pub fn record_file_kept(locale: Locale, path: &str) -> String {
@@ -813,7 +758,7 @@ static TABLES: OnceLock<Tables> = OnceLock::new();
 
 /// The per-locale text, installing the catalogs on first use.
 ///
-/// CPUI 0.2 formats a message only in the process-global current language, so
+/// CPUI formats a message in the process-global current language, so
 /// each catalog is installed alone to format every message in exactly that
 /// language, and the complete catalog is installed last: it is the one
 /// `cpui::t!` and the framework's own text read, and installing it chooses the
@@ -850,7 +795,6 @@ fn id(msg: Msg) -> &'static str {
         Msg::AppName => "app-name",
         Msg::AddDevice => "add-device",
         Msg::Settings => "settings",
-        Msg::Diagnostics => "diagnostics",
         Msg::Devices => "devices",
         Msg::RefreshDevices => "refresh-devices",
         Msg::Wireless => "wireless",
@@ -885,7 +829,6 @@ fn id(msg: Msg) -> &'static str {
         Msg::WirelessConnecting => "wireless-connecting",
         Msg::WirelessDisconnected => "wireless-disconnected",
         Msg::WirelessForget => "wireless-forget",
-        Msg::WirelessEmpty => "wireless-empty",
         Msg::NoDevices => "no-devices",
         Msg::NoDevicesHint => "no-devices-hint",
         Msg::SelectDevice => "select-device",
@@ -897,20 +840,13 @@ fn id(msg: Msg) -> &'static str {
         Msg::StatusUnauthorized => "status-unauthorized",
         Msg::StatusOffline => "status-offline",
         Msg::StatusFailed => "status-failed",
-        Msg::Session => "session",
-        Msg::SessionConfig => "session-config",
-        Msg::SessionAudio => "session-audio",
         Msg::SessionBehavior => "session-behavior",
-        Msg::SessionWindow => "session-window",
-        Msg::SessionWindowStandalone => "session-window-standalone",
         Msg::CopyCommand => "copy-command",
-        Msg::RestartApply => "restart-apply",
         Msg::Stop => "stop",
         Msg::Start => "start",
         Msg::Record => "record",
         Msg::StopRecording => "stop-recording",
         Msg::Screenshot => "screenshot",
-        Msg::More => "more",
         Msg::LaunchSettings => "launch-settings",
         Msg::Preset => "preset",
         Msg::MaxSize => "max-size",
@@ -942,7 +878,6 @@ fn id(msg: Msg) -> &'static str {
         Msg::ConsoleEmpty => "console-empty",
         Msg::ToolsReady => "tools-ready",
         Msg::ToolsMissing => "tools-missing",
-        Msg::BackgroundTasks => "background-tasks",
         Msg::Version => "version",
         Msg::AdbStatus => "adb-status",
         Msg::AdbRunning => "adb-running",
@@ -961,7 +896,6 @@ fn id(msg: Msg) -> &'static str {
         Msg::Browse => "browse",
         Msg::RecordDir => "record-dir",
         Msg::SettingsHint => "settings-hint",
-        Msg::I18nTodo => "i18n-todo",
         Msg::SystemIntegration => "system-integration",
         Msg::CloseBehavior => "close-behavior",
         Msg::CloseBehaviorQuit => "close-behavior-quit",
@@ -1016,13 +950,10 @@ fn id(msg: Msg) -> &'static str {
         Msg::ToastReportCopied => "toast-report-copied",
         Msg::ToastScreenshotSaved => "toast-screenshot-saved",
         Msg::ToastScreenshotFailed => "toast-screenshot-failed",
-        Msg::ToastRestarting => "toast-restarting",
         Msg::OpenFolder => "open-folder",
-        Msg::Serial => "serial",
         Msg::Picture => "picture",
         Msg::AudioQuality => "audio-quality",
         Msg::Recording => "recording",
-        Msg::NextStartHint => "next-start-hint",
         Msg::ViewLogs => "view-logs",
         Msg::ClearLogs => "clear-logs",
         Msg::ConsoleNoLogs => "console-no-logs",
@@ -1034,11 +965,6 @@ fn id(msg: Msg) -> &'static str {
         Msg::ManualConnect => "manual-connect",
         Msg::ManualConnectHint => "manual-connect-hint",
         Msg::ConnectAddress => "connect-address",
-        Msg::EmptyStepUsbDebug => "empty-step-usb-debug",
-        Msg::EmptyStepAuthorize => "empty-step-authorize",
-        Msg::EmptyStepStart => "empty-step-start",
-        Msg::StartInfo => "start-info",
-        Msg::NextStep => "next-step",
         Msg::CheckingUpdate => "checking-update",
         Msg::UpdateNotConfigured => "update-not-configured",
         Msg::UpdateFetchFailed => "update-fetch-failed",
@@ -1059,8 +985,6 @@ fn id(msg: Msg) -> &'static str {
         Msg::ScreenshotNeedsTools => "screenshot-needs-tools",
         Msg::ToastRecordingStarted => "toast-recording-started",
         Msg::ToastRecordingStopped => "toast-recording-stopped",
-        Msg::CopySessionCommand => "copy-session-command",
-        Msg::RestartApplyHint => "restart-apply-hint",
         Msg::CameraAdvanced => "camera-advanced",
         Msg::Dismiss => "dismiss",
         Msg::ResetDefaults => "reset-defaults",
@@ -1072,7 +996,6 @@ fn id(msg: Msg) -> &'static str {
         Msg::ToastAdbRestartFailed => "toast-adb-restart-failed",
         Msg::ToastRecentered => "toast-recentered",
         Msg::ToolPathsApplyHint => "tool-paths-apply-hint",
-        Msg::SettingsTopBarHint => "settings-top-bar-hint",
         Msg::Undo => "undo",
         Msg::Theme => "theme",
         Msg::ThemeLight => "theme-light",
@@ -1137,7 +1060,6 @@ fn debug_name(msg: Msg) -> &'static str {
         Msg::AppName => "AppName",
         Msg::AddDevice => "AddDevice",
         Msg::Settings => "Settings",
-        Msg::Diagnostics => "Diagnostics",
         Msg::Devices => "Devices",
         Msg::RefreshDevices => "RefreshDevices",
         Msg::Wireless => "Wireless",
@@ -1172,7 +1094,6 @@ fn debug_name(msg: Msg) -> &'static str {
         Msg::WirelessConnecting => "WirelessConnecting",
         Msg::WirelessDisconnected => "WirelessDisconnected",
         Msg::WirelessForget => "WirelessForget",
-        Msg::WirelessEmpty => "WirelessEmpty",
         Msg::NoDevices => "NoDevices",
         Msg::NoDevicesHint => "NoDevicesHint",
         Msg::SelectDevice => "SelectDevice",
@@ -1184,20 +1105,13 @@ fn debug_name(msg: Msg) -> &'static str {
         Msg::StatusUnauthorized => "StatusUnauthorized",
         Msg::StatusOffline => "StatusOffline",
         Msg::StatusFailed => "StatusFailed",
-        Msg::Session => "Session",
-        Msg::SessionConfig => "SessionConfig",
-        Msg::SessionAudio => "SessionAudio",
         Msg::SessionBehavior => "SessionBehavior",
-        Msg::SessionWindow => "SessionWindow",
-        Msg::SessionWindowStandalone => "SessionWindowStandalone",
         Msg::CopyCommand => "CopyCommand",
-        Msg::RestartApply => "RestartApply",
         Msg::Stop => "Stop",
         Msg::Start => "Start",
         Msg::Record => "Record",
         Msg::StopRecording => "StopRecording",
         Msg::Screenshot => "Screenshot",
-        Msg::More => "More",
         Msg::LaunchSettings => "LaunchSettings",
         Msg::Preset => "Preset",
         Msg::MaxSize => "MaxSize",
@@ -1229,7 +1143,6 @@ fn debug_name(msg: Msg) -> &'static str {
         Msg::ConsoleEmpty => "ConsoleEmpty",
         Msg::ToolsReady => "ToolsReady",
         Msg::ToolsMissing => "ToolsMissing",
-        Msg::BackgroundTasks => "BackgroundTasks",
         Msg::Version => "Version",
         Msg::AdbStatus => "AdbStatus",
         Msg::AdbRunning => "AdbRunning",
@@ -1248,7 +1161,6 @@ fn debug_name(msg: Msg) -> &'static str {
         Msg::Browse => "Browse",
         Msg::RecordDir => "RecordDir",
         Msg::SettingsHint => "SettingsHint",
-        Msg::I18nTodo => "I18nTodo",
         Msg::SystemIntegration => "SystemIntegration",
         Msg::CloseBehavior => "CloseBehavior",
         Msg::CloseBehaviorQuit => "CloseBehaviorQuit",
@@ -1303,13 +1215,10 @@ fn debug_name(msg: Msg) -> &'static str {
         Msg::ToastReportCopied => "ToastReportCopied",
         Msg::ToastScreenshotSaved => "ToastScreenshotSaved",
         Msg::ToastScreenshotFailed => "ToastScreenshotFailed",
-        Msg::ToastRestarting => "ToastRestarting",
         Msg::OpenFolder => "OpenFolder",
-        Msg::Serial => "Serial",
         Msg::Picture => "Picture",
         Msg::AudioQuality => "AudioQuality",
         Msg::Recording => "Recording",
-        Msg::NextStartHint => "NextStartHint",
         Msg::ViewLogs => "ViewLogs",
         Msg::ClearLogs => "ClearLogs",
         Msg::ConsoleNoLogs => "ConsoleNoLogs",
@@ -1321,11 +1230,6 @@ fn debug_name(msg: Msg) -> &'static str {
         Msg::ManualConnect => "ManualConnect",
         Msg::ManualConnectHint => "ManualConnectHint",
         Msg::ConnectAddress => "ConnectAddress",
-        Msg::EmptyStepUsbDebug => "EmptyStepUsbDebug",
-        Msg::EmptyStepAuthorize => "EmptyStepAuthorize",
-        Msg::EmptyStepStart => "EmptyStepStart",
-        Msg::StartInfo => "StartInfo",
-        Msg::NextStep => "NextStep",
         Msg::CheckingUpdate => "CheckingUpdate",
         Msg::UpdateNotConfigured => "UpdateNotConfigured",
         Msg::UpdateFetchFailed => "UpdateFetchFailed",
@@ -1346,8 +1250,6 @@ fn debug_name(msg: Msg) -> &'static str {
         Msg::ScreenshotNeedsTools => "ScreenshotNeedsTools",
         Msg::ToastRecordingStarted => "ToastRecordingStarted",
         Msg::ToastRecordingStopped => "ToastRecordingStopped",
-        Msg::CopySessionCommand => "CopySessionCommand",
-        Msg::RestartApplyHint => "RestartApplyHint",
         Msg::CameraAdvanced => "CameraAdvanced",
         Msg::Dismiss => "Dismiss",
         Msg::ResetDefaults => "ResetDefaults",
@@ -1359,7 +1261,6 @@ fn debug_name(msg: Msg) -> &'static str {
         Msg::ToastAdbRestartFailed => "ToastAdbRestartFailed",
         Msg::ToastRecentered => "ToastRecentered",
         Msg::ToolPathsApplyHint => "ToolPathsApplyHint",
-        Msg::SettingsTopBarHint => "SettingsTopBarHint",
         Msg::Undo => "Undo",
         Msg::Theme => "Theme",
         Msg::ThemeLight => "ThemeLight",

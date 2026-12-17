@@ -6,7 +6,6 @@
 app-name = Scrcpy Desk
 add-device = 添加设备
 settings = 设置
-diagnostics = 诊断
 devices = 设备
 refresh-devices = 刷新设备
 wireless = 无线
@@ -44,7 +43,6 @@ wireless-connected = 已连接
 wireless-connecting = 连接中…
 wireless-disconnected = 未连接
 wireless-forget = 忘记此设备
-wireless-empty = 还没有保存的无线端点。
 
 ## Device list and the empty state.
 
@@ -65,20 +63,13 @@ status-failed = 失败
 
 ## Device page.
 
-session = 本次会话
-session-config = 配置
-session-audio = 音频
 session-behavior = 行为
-session-window = 镜像窗口
-session-window-standalone = 独立窗口（scrcpy）
 copy-command = 复制命令
-restart-apply = 重启并应用
 stop = 停止
 start = 开始镜像
 record = 录制
 stop-recording = 停止录制
 screenshot = 截图
-more = 更多
 launch-settings = 启动设置
 preset = 预设
 max-size = 分辨率上限
@@ -115,11 +106,8 @@ open-log-directory = 打开日志目录
 search-logs = 搜索日志
 console-empty = 没有符合筛选条件的日志。
 
-## Status bar and Diagnostics.
-
 tools-ready = 工具就绪
 tools-missing = 缺少工具
-background-tasks = 后台任务
 version = 版本
 adb-status = adb 状态
 adb-running = 运行中
@@ -141,7 +129,6 @@ adb-path = adb 可执行文件
 browse = 浏览
 record-dir = 录像目录
 settings-hint = 修改会自动保存。
-i18n-todo = 界面文案来自 locales/ 下的 Fluent 目录。
 
 ## System integration (scheme §4.4).
 
@@ -205,16 +192,13 @@ toast-command-copied = 已复制启动命令
 toast-report-copied = 已复制诊断报告
 toast-screenshot-saved = 截图已保存
 toast-screenshot-failed = 截图失败
-toast-restarting = 正在按新设置重启
 open-folder = 打开文件夹
 
 ## Labels added for the rail, empty state and form groups.
 
-serial = 序列号
 picture = 画面
 audio-quality = 音质
 recording = 录制
-next-start-hint = 修改将在下次启动时生效；当前会话保持启动时的设置。
 view-logs = 查看日志
 clear-logs = 清空日志
 console-no-logs = 还没有日志。
@@ -226,11 +210,6 @@ forget-confirm = 忘记这个端点？
 manual-connect = 手动连接
 manual-connect-hint = 已配对的手机：填写调试地址（IP:端口）。
 connect-address = 调试地址
-empty-step-usb-debug = 打开开发者选项并启用 USB 调试。
-empty-step-authorize = 用 USB 连接手机，并在手机上允许调试。
-empty-step-start = 在左侧选择设备，然后开始镜像。
-start-info = 启动说明
-next-step = 下一步
 checking-update = 正在检查更新…
 update-not-configured = 这个构建没有配置更新渠道。
 update-fetch-failed = 连不上更新服务器，请检查网络后重试。
@@ -251,8 +230,6 @@ screenshot-needs-ready = 设备未就绪，暂时无法截图。
 screenshot-needs-tools = 未找到 adb，无法截图。
 toast-recording-started = 已开始录制，会话已重启
 toast-recording-stopped = 已停止录制，会话已重启
-copy-session-command = 复制会话命令
-restart-apply-hint = 会重启当前会话；录制中会结束录制。
 camera-advanced = 高级参数
 dismiss = 忽略
 reset-defaults = 恢复默认
@@ -264,7 +241,6 @@ toast-adb-restarted = adb 服务已重启
 toast-adb-restart-failed = 重启 adb 失败
 toast-recentered = 已居中镜像窗口
 tool-paths-apply-hint = 手输路径后按回车或点「重新检测工具」生效。
-settings-top-bar-hint = 外观与语言在下方「外观与主题」里。
 undo = 撤销
 theme = 主题
 theme-light = 浅色主题

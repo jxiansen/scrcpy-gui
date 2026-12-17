@@ -6,8 +6,8 @@
 //! runtime (README, `.bat` helpers, ...), strips the release's single top-level
 //! directory, and enforces size/entry limits to bound zip bombs.
 //!
-//! The app should still extract into a fresh temporary directory and only swap
-//! it into `scrcpy-bin/` after this function succeeds.
+//! The app still extracts into a fresh temporary directory and only swaps the
+//! result into the managed tools root after this function succeeds.
 
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, Write};

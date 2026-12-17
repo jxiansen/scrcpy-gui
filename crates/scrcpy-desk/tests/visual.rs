@@ -503,8 +503,8 @@ fn says(nodes: &[Node], text: &str) -> bool {
 }
 
 fn extent_of(nodes: &[Node], text: &str) -> (f64, f64) {
-    // The last match: the status bar repeats the tool state the side panel
-    // also shows, and the bar is the one pinned to the bottom.
+    // Prefer the last match: the live footer can repeat text that also appears
+    // above it, and the footer is the one pinned to the bottom.
     nodes
         .iter()
         .rev()
@@ -695,10 +695,10 @@ fn diagnostics_page_holds_the_console() {
     );
 }
 
-/// The top bar is the one add entry: no second pairing button in the rail,
-/// at either rail width.
+/// The sidebar owns the populated-screen add entry: no second pairing button
+/// in the rail, at either rail width.
 #[test]
-fn the_top_bar_is_the_only_add_entry() {
+fn the_sidebar_is_the_only_add_entry() {
     for (width, height, dark) in [(1200.0, 890.0, false), (900.0, 640.0, true)] {
         let mut scene = Scene::new(Route::Device, dark);
         let locale = scene.state.settings.locale;

@@ -236,8 +236,8 @@ pub struct SessionPid {
 /// small mutex is all this needs. Two rules keep the table honest:
 ///
 /// - [`PidTable::register`] overwrites the slot on every successful spawn, so a
-///   relaunch (recording restart or "apply") publishes the new pid at once and
-///   a reader can never receive the previous process;
+///   recording restart publishes the new pid at once and a reader can never
+///   receive the previous process;
 /// - [`PidTable::remove_if`] only removes the exact entry it was given, so a
 ///   late exit of a replaced process cannot erase the session that took its
 ///   place, and an old generation can never clear a newer one.
@@ -663,8 +663,9 @@ impl Coordinator {
                     tool_discovery::install_pinned_release(&root, platform, move |bytes| {
                         let line = download_progress_line(&filename, bytes);
                         progress_bus.log(LogLevel::Info, "tools", line.clone());
-                        // The same line drives the status bar, so a first
-                        // run shows progress without opening the console.
+                        // The same line drives the visible download status,
+                        // so a first run shows progress without opening
+                        // Diagnostics.
                         progress_bus.event(AppEvent::DownloadProgress { text: line });
                     })
                 });
@@ -821,11 +822,6 @@ impl Coordinator {
                     path,
                 },
             ),
-            Command::RestartApply {
-                key,
-                generation,
-                draft,
-            } => self.send(&key, SessionMsg::Restart { generation, draft }),
             Command::CopyArgs { key } => self.send(&key, SessionMsg::CopyArgs),
             Command::Screenshot { key } => {
                 let bus = self.bus.clone();
@@ -2439,10 +2435,6 @@ enum SessionMsg {
         on: bool,
         path: String,
     },
-    Restart {
-        generation: u64,
-        draft: Draft,
-    },
     CopyArgs,
     /// New tool paths after the first-run install; a live session keeps its
     /// already-spawned process, later launches use these.
@@ -2481,8 +2473,6 @@ enum StopReason {
     User,
     /// Recording flipped: stop, then start again with `--record` or without.
     Recording { on: bool, directory: PathBuf },
-    /// "Restart and apply": stop, then start with the new draft.
-    Reconfigure { draft: Draft },
 }
 
 struct Live {
@@ -2569,7 +2559,6 @@ impl Actor {
                     on,
                     path,
                 } => self.set_recording(generation, on, path).await,
-                SessionMsg::Restart { generation, draft } => self.restart(generation, draft).await,
                 SessionMsg::CopyArgs => self.copy_args(),
                 SessionMsg::Tools(tools) => self.tools = tools,
                 SessionMsg::Observed { id } => self.observed(id),
@@ -2879,7 +2868,7 @@ impl Actor {
             .as_ref()
             .and_then(|live| live.stop.as_ref().map(|stop| stop.generation));
         if let Some(pending_generation) = pending {
-            // A newer stop supersedes a pending recording/reconfigure restart.
+            // A newer stop supersedes a pending recording restart.
             if generation > pending_generation
                 && let Some(live) = self.live.as_mut()
                 && let Some(stop) = live.stop.as_mut()
@@ -2958,36 +2947,6 @@ impl Actor {
             } else {
                 "recording off: restarting the session without --record"
             },
-        );
-        self.begin_stop(id).await;
-    }
-
-    async fn restart(&mut self, generation: u64, draft: Draft) {
-        let Some(live) = self.live.as_ref() else {
-            self.bus
-                .log(LogLevel::Warn, "desk", "restart needs a running session");
-            return;
-        };
-        if live.generation != generation || live.phase != LivePhase::Running || live.stop.is_some()
-        {
-            self.bus.log(
-                LogLevel::Warn,
-                "desk",
-                "restart ignored: the session is stale, starting or already stopping",
-            );
-            return;
-        }
-        let id = live.id;
-        if let Some(live) = self.live.as_mut() {
-            live.stop = Some(Stop {
-                generation,
-                reason: StopReason::Reconfigure { draft },
-            });
-        }
-        self.bus.log(
-            LogLevel::Info,
-            "desk",
-            "restarting the session with the current launch settings",
         );
         self.begin_stop(id).await;
     }
@@ -3252,26 +3211,6 @@ impl Actor {
                     .await
                 {
                     // The UI is still running; clear it so the failure is visible.
-                    self.bus.event(AppEvent::Stopped {
-                        key: self.key.clone(),
-                        generation: live.generation,
-                    });
-                }
-            }
-            Some(Stop {
-                generation: _,
-                reason: StopReason::Reconfigure { draft },
-            }) => {
-                self.bus.log(
-                    LogLevel::Info,
-                    "desk",
-                    "session stopped to apply the new launch settings",
-                );
-                let (config, record_path) = initial_config(&self.key.0, &draft);
-                if !self
-                    .launch(live.generation, draft, config, record_path, None)
-                    .await
-                {
                     self.bus.event(AppEvent::Stopped {
                         key: self.key.clone(),
                         generation: live.generation,

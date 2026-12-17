@@ -7,10 +7,10 @@ does not build with the current toolchain setup. The active application is
 
 - `rune-app/` — the Rune application (UI, backend, platform layer)
 - `scripts/` — the old Python gate (`check.py` and visual scripts)
-- `tests-visual/` — Rune-era PNG goldens and visual harness
+- `tests-visual/` — Rune-era PNG goldens and visual harness; generated `out/`
+  diff reports are ignored and not archived
 - `docs/` — Rune-era design documents
 - `cpui-spike/` — the Phase-0 CPUI spike (tray/hotkey lifecycle proof;
   build artifacts under `target/` were not archived)
 - `github-workflows/` — superseded CI/release workflows
 - `AGENTS-rune.md`, `README-rune.md`, `GUIDE.md`, `CONTRIBUTING.md` — old docs
-- `stray-0.txt` — an unidentified stray file found at the repo root

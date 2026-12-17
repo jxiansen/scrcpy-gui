@@ -6,7 +6,7 @@
 
 // No console window in any build (scheme §4.7): the GUI is the interface,
 // and a console black window behind it reads as a bug. Dev diagnostics go
-// to the in-app console pane and the watcher log instead of stderr.
+// to the Diagnostics console and the watcher log instead of stderr.
 #![windows_subsystem = "windows"]
 
 fn main() -> Result<(), cpui::Error> {

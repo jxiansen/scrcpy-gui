@@ -99,7 +99,7 @@ mod tests {
     use cpui::{App, Context, Key, Offscreen, Shortcut, Ui};
 
     use super::*;
-    use crate::state::{DeskState, Route};
+    use crate::state::{DeskState, Notice, Route};
 
     /// Wraps `view::render` so the pure view can run inside CPUI's offscreen
     /// context, without a window (scheme §5.2).
@@ -311,6 +311,61 @@ mod tests {
             !harness.state.palette_open,
             "Escape did not dismiss the palette"
         );
+    }
+
+    #[test]
+    fn a_console_toast_opens_diagnostics() {
+        let now = Instant::now();
+        let mut state = DeskState::demo(now);
+        let background = state
+            .devices
+            .iter()
+            .find(|device| state.selected.as_ref() != Some(&device.key))
+            .expect("the demo has a background device")
+            .key
+            .clone();
+        state.notices.push(Notice::SessionFailed {
+            key: background,
+            message: String::from("adb failed"),
+        });
+        let mut harness = Harness {
+            state,
+            commands: Vec::new(),
+            now,
+        };
+        let mut target = Offscreen::new(1200.0, 890.0, 1.0).expect("offscreen target");
+        let mut ctx = Context::new(harness.state.settings.theme.theme(false));
+        ctx.frame(&mut target, &mut harness);
+        ctx.frame(&mut target, &mut harness);
+
+        let label = crate::i18n::t(harness.state.settings.locale, crate::i18n::Msg::Console);
+        let bounds = ctx
+            .accessibility()
+            .nodes
+            .iter()
+            .find_map(|(_, node)| {
+                (node.role() == cpui::accesskit::Role::Button && node.label() == Some(label))
+                    .then(|| node.bounds())
+                    .flatten()
+            })
+            .unwrap_or_else(|| panic!("the toast has no {label:?} action"));
+        let point = (
+            ((bounds.x0 + bounds.x1) / 2.0) as f32,
+            ((bounds.y0 + bounds.y1) / 2.0) as f32,
+        );
+
+        ctx.input.pointer = Some(point);
+        ctx.input.pressed = true;
+        ctx.input.down = true;
+        ctx.frame(&mut target, &mut harness);
+        ctx.input.pressed = false;
+        ctx.input.released = true;
+        ctx.input.down = false;
+        ctx.frame(&mut target, &mut harness);
+        ctx.input.released = false;
+        ctx.frame(&mut target, &mut harness);
+
+        assert_eq!(harness.state.route, Route::Diagnostics);
     }
 
     #[test]

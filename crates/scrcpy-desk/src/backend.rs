@@ -60,11 +60,6 @@ pub enum Command {
     CopyArgs {
         key: DeviceKey,
     },
-    RestartApply {
-        key: DeviceKey,
-        generation: u64,
-        draft: Draft,
-    },
     Refresh,
     /// Pair over Wi-Fi (scheme §3.4). The code lives only in this command until
     /// the supervisor writes it to `adb`'s stdin; [`PairCode`]'s `Debug` is
@@ -317,21 +312,6 @@ impl Backend for FakeBackend {
                     LogLevel::Info,
                     "desk",
                     format!("scrcpy arguments for {} copied (demo)", key.0),
-                ));
-            }
-            Command::RestartApply {
-                key,
-                generation,
-                draft,
-            } => {
-                events.push(self.log(
-                    LogLevel::Warn,
-                    "desk",
-                    format!(
-                        "Restart and apply for {} at generation {generation} ({}) is a demo action",
-                        key.0,
-                        draft.codec.label()
-                    ),
                 ));
             }
             Command::Refresh => {

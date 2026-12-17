@@ -1232,10 +1232,6 @@ pub struct DeskState {
     pub pairing: PairingDraft,
     pub logs: Vec<LogLine>,
     pub route: Route,
-    pub console_open: bool,
-    /// The console pane's height in logical pixels while it is open; the
-    /// split clamps it to what the window leaves (scheme §3.2).
-    pub console_height: f32,
     pub console_filter: LogFilter,
     pub console_follow: bool,
     pub console_query: String,
@@ -1293,8 +1289,8 @@ pub struct DeskState {
     pub palette_open: bool,
     pub palette_query: String,
     pub palette_index: usize,
-    /// One-line tool-download progress for the status bar, while the
-    /// pinned scrcpy download runs; cleared once the tools report ready.
+    /// One-line tool-download progress shown on Device and in Settings while
+    /// the pinned scrcpy download runs; cleared once the tools report ready.
     pub tools_download: Option<String>,
     /// The endpoint "forget" removed last, so its toast can offer Undo.
     pub last_forgotten: Option<WirelessEndpoint>,
@@ -1371,8 +1367,6 @@ impl DeskState {
             pairing: PairingDraft::default(),
             logs,
             route: Route::Device,
-            console_open: false,
-            console_height: CONSOLE_HEIGHT,
             console_filter: LogFilter::All,
             console_follow: true,
             console_query: String::new(),
@@ -1430,8 +1424,6 @@ impl DeskState {
             pairing: PairingDraft::default(),
             logs: Vec::new(),
             route: Route::Device,
-            console_open: false,
-            console_height: CONSOLE_HEIGHT,
             console_filter: LogFilter::All,
             console_follow: true,
             console_query: String::new(),
@@ -1875,17 +1867,6 @@ pub enum UpdateStatus {
 /// before the UI stops waiting for an answer that is not coming.
 const PENDING_STALE: Duration = Duration::from_secs(15);
 
-/// The console pane's default height in logical pixels: a 36 px header, a
-/// rule and eight 20 px log rows (scheme §3.2).
-pub const CONSOLE_HEIGHT: f32 = 206.0;
-/// The smallest the console pane may be dragged, header included.
-pub const CONSOLE_MIN_HEIGHT: f32 = 96.0;
-/// The largest the console pane may be dragged.
-pub const CONSOLE_MAX_HEIGHT: f32 = 420.0;
-/// The main column keeps at least this much height, whatever the console is
-/// dragged to: a starved form is worse than a shorter log.
-pub const MAIN_MIN_HEIGHT: f32 = 320.0;
-
 /// One-shot feedback for the UI. The reducer queues it; `view::toast` turns
 /// it into a toast on the next frame and clears the queue.
 #[derive(Clone, Debug, PartialEq)]
@@ -1922,7 +1903,6 @@ pub enum Notice {
 /// posted by the real backend (first device snapshot, poll refresh, discovery
 /// result and a failed spawn/stop); the demo fixture starts already populated,
 /// so they are exercised by tests and by the supervisor.
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub enum AppEvent {
     /// Replaces the device list (first snapshot or a refresh).
@@ -1938,8 +1918,8 @@ pub enum AppEvent {
     DeviceSnapshot(Vec<Device>),
     /// A manual update check finished (Diagnostics).
     UpdateChecked(UpdateStatus),
-    /// One line of pinned-tool download progress for the status bar
-    /// (`downloading <file>: N MB`); the log keeps the same lines.
+    /// One line of pinned-tool download progress (`downloading <file>: N MB`);
+    /// the log keeps the same lines.
     DownloadProgress {
         text: String,
     },
@@ -2001,7 +1981,6 @@ pub enum AppEvent {
     /// Tool discovery / version result for the chrome and Diagnostics.
     Tools(ToolStatus),
     Select(DeviceKey),
-    Route(Route),
     StartRequested {
         key: DeviceKey,
         generation: u64,
@@ -2298,15 +2277,14 @@ pub fn apply(state: &mut DeskState, event: AppEvent) {
                 state.cameras.apply_listing(&key, cameras);
             }
         }
-        AppEvent::Route(route) => state.route = route,
         AppEvent::StartRequested {
             key,
             generation,
             at,
         } => {
             // Freeze the draft being started: the session card summarizes
-            // this snapshot, while the form below stays editable for the
-            // next start (RestartApply reconciles the two).
+            // this snapshot, while the form below stays editable for the next
+            // start.
             let frozen = state.draft.clone();
             let Some(device) = state.device_mut(&key) else {
                 return;
@@ -3708,7 +3686,7 @@ mod tests {
     }
 
     /// The adb restart has no other visible effect, so its outcome is queued
-    /// as a toast: the log alone is invisible with the console folded away.
+    /// as a toast: the log alone is invisible while Diagnostics is not open.
     #[test]
     fn adb_restart_outcome_is_queued_as_a_notice() {
         let mut state = fixture();
@@ -3739,15 +3717,6 @@ mod tests {
                 ..
             }) if description == "kill-server: exit 1"
         ));
-    }
-
-    /// The console starts folded away: on a short window an open log pane
-    /// pushes the launch settings off the first screen, and a first run has
-    /// nothing to show in it.
-    #[test]
-    fn the_console_starts_collapsed() {
-        assert!(!DeskState::blank().console_open);
-        assert!(!fixture().console_open);
     }
 
     /// One refresh and one update check at a time; both lanes free up when
@@ -3811,7 +3780,7 @@ mod tests {
         );
     }
 
-    /// Download progress rides the status bar until the tools say ready.
+    /// Download progress stays visible until the tools say ready.
     #[test]
     fn download_progress_shows_until_tools_ready() {
         let mut state = DeskState::blank();
